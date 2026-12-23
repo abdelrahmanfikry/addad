@@ -25,7 +25,7 @@
     XMLHttpRequest.prototype.send = function send() { let last = 0; const on = (e) => { add(this.responseURL, e.loaded - last); last = e.loaded; }; this.addEventListener('progress', on); return s.apply(this, arguments); };
   });
   // الميتنج والمكالمات (WebRTC): المتصفح نفسه عنده عدّاد لكل اتصال، فبناخد الفرق كل 3 ثواني
-  const sums = { call: [0, 0], chat: [0, 0] }; let liveTimer = 0;
+  const sums = { call: [0, 0], chat: [0, 0], file: [0, 0] }; let liveTimer = 0;
   const live = () => { liveTimer = 0; for (const k in sums) { const [down, up] = sums[k]; if (down > 0 || up > 0) window.postMessage({ __addad: 'live', down, up, call: k === 'call' }, location.origin === 'null' ? '*' : location.origin); sums[k] = [0, 0]; } };
   const pass = (d, u, k) => { sums[k][0] += d; sums[k][1] += u; if (!liveTimer) liveTimer = setTimeout(live, 1000); };
   const calls = new Map(); let poll = 0;
@@ -47,6 +47,15 @@
   const len = (x) => (typeof x === 'string' ? x.length : x ? x.byteLength || x.size || 0 : 0);
   watch('WebSocket', (ws) => ws.addEventListener('message', (e) => pass(len(e.data), 0, 'chat')));
   quiet(() => { const s = WebSocket.prototype.send; WebSocket.prototype.send = function send(x) { quiet(() => pass(0, len(x), 'chat')); return s.apply(this, arguments); }; });
+  // رفع الملفات: المتصفح مابيقولش للإضافة حجم الملف المرفوع، فبنقيسه من هنا. النص والبيانات العادية الإضافة بتشوفهم لوحدها
+  // ممنوع مستمع على xhr.upload: بيخلّي المتصفح يبعت طلب إذن زيادة وممكن يعطّل الرفع
+  const files = (b) => { if (b instanceof Blob) return b.size; let n = 0; if (b instanceof FormData) for (const v of b.values()) if (v instanceof Blob) n += v.size; return n; };
+  quiet(() => {
+    const s = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.send = function send(b) { quiet(() => { const n = files(b); if (n) this.addEventListener('load', () => pass(0, n, 'file'), { once: true }); }); return s.apply(this, arguments); };
+    const f = window.fetch;
+    window.fetch = function fetch(u, o) { let n = 0; quiet(() => { n = files(o && o.body); }); const p = f.apply(this, arguments); if (n) p.then(() => pass(0, n, 'file'), () => {}); return p; };
+  });
   // فيديو متحمّل بلينك مباشر: بيتحمّل منه جزء بس، فبنقيس الجزء اللي نزل فعلًا
   document.addEventListener('progress', (e) => quiet(() => {
     const v = e.target; if (!(v instanceof HTMLMediaElement) || !/^https?:/.test(v.currentSrc) || !(v.duration > 0) || v.duration === Infinity) return;
