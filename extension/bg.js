@@ -46,7 +46,7 @@ function note(site, n) {
   const t = Date.now(), hr = hourOf(t), m = Math.floor(t / 6e4) % 60;
   if (hr !== log.h) { chrome.storage.local.set({ ['m:' + log.h]: log.m }).catch(() => {}); log = { h: hr, m: {} }; }
   if (data.pruned !== dayKey(t)) { data.pruned = dayKey(t); chrome.storage.local.remove(Array.from({ length: 9000 }, (_, i) => 'm:' + (hr - KEEP - 1 - i))).catch(() => {}); }
-  const x = log.m[m] || (log.m[m] = {}); x[site] = (Object.hasOwn(x, site) ? x[site] : 0) + n;
+  const x = log.m[m] || (log.m[m] = {}); x[site] = (Object.hasOwn(x, site) ? x[site] : 0) + n; watch(site);
 }
 /* كل مدة [من، لـ) بالدقيقة. اللي لسه ماخلصش بيتحسب لحد دلوقتي */
 async function between(list) {
@@ -63,13 +63,64 @@ async function between(list) {
     return { total: sum, sites: Object.entries(sites).sort((p, q) => q[1] - p[1]).slice(0, 5) };
   }) };
 }
-const ready = Promise.all([chrome.storage.local.get(['data', 'm:' + log.h]), chrome.storage.session.get('tabs')]).then(([a, b]) => { if (a.data && a.data.v === 1) data = a.data; log.m = a['m:' + log.h] || {}; if (!data.minutes) { data.minutes = Date.now(); save(); } if (b.tabs) tabs = b.tabs; })
+/* ---------- حدود المواقع والتوفير والتنبيهات ---------- */
+const optsOf = () => ({ limits: {}, video: false, images: false, spike: true, badge: true, ...data.opts });
+let told = {}; // اللي اتنبّه عليه، عشان التنبيه مايتكررش
+const todayOf = (site) => { const d = data.days[dayKey(Date.now())], n = d && Object.hasOwn(d.sites, site) ? d.sites[site] : [0, 0]; return n[0] + n[1]; };
+const isOver = (site) => { const l = optsOf().limits[site]; return !!l && l.free !== dayKey(Date.now()) && todayOf(site) >= l.mb * 2 ** 20; };
+function tell(title, message) { chrome.notifications.create({ type: 'basic', iconUrl: '128.png', title, message }).catch(() => {}); }
+function once(key, every) { const t = Date.now(); if (told[key] && t - told[key] < every) return false; told[key] = t; chrome.storage.session.set({ told }); return true; }
+const short = (b) => (b >= 2 ** 30 ? (b / 2 ** 30).toFixed(b < 10 * 2 ** 30 ? 1 : 0) + 'G' : Math.round(b / 2 ** 20) + 'M');
+const SPIKE = 500 * 2 ** 20;
+function watch(site) {
+  const o = optsOf(), l = o.limits[site], used = l ? todayOf(site) : 0, day = dayKey(Date.now());
+  if (l && used >= l.mb * 2 ** 20) { if (once('full:' + day + site, 864e5)) { tell('عدّاد: ' + site, 'وصل للحد اللي حددته النهارده (' + short(l.mb * 2 ** 20) + ').' + (l.block ? ' اتقفل لحد بكرة.' : '')); rules(); } }
+  else if (l && used >= l.mb * 2 ** 20 * .8 && once('near:' + day + site, 864e5)) tell('عدّاد: ' + site, 'استهلك 80% من الحد بتاع النهارده.');
+  if (!o.spike) return;
+  const m = Math.floor(Date.now() / 6e4) % 60; let sum = 0; for (let i = Math.max(0, m - 9); i <= m; i++) sum += (log.m[i] && Object.hasOwn(log.m[i], site) ? log.m[i][site] : 0);
+  if (sum < SPIKE || told['spike:' + site] > Date.now() - 6 * 36e5) return;
+  chrome.tabs.query({ active: true }).then((l2) => { if (!l2.some((t) => tabs[t.id] === site) && once('spike:' + site, 6 * 36e5)) tell('سحب كبير في الخلفية', site + ' سحب ' + short(sum) + ' في آخر 10 دقايق وإنت مش فاتحه قدامك.'); });
+}
+function badge() {
+  const d = data.days[dayKey(Date.now())], t = d ? total(d) : [0, 0], o = optsOf();
+  chrome.action.setBadgeBackgroundColor({ color: '#0f5fae' }); if (chrome.action.setBadgeTextColor) chrome.action.setBadgeTextColor({ color: '#ffffff' });
+  chrome.action.setBadgeText({ text: o.badge && !data.paused && t[0] + t[1] >= 2 ** 20 ? short(t[0] + t[1]) : '' });
+}
+const domainsOf = (site) => [site, ...OWNERS.filter(([, s]) => s === site).map(([d]) => d)];
+const VIDEO = ['googlevideo.com', 'nflxvideo.net', 'ttvnw.net', 'tiktokv.com', 'video.xx.fbcdn.net', 'video.twimg.com'];
+let ruling = Promise.resolve();
+/* قواعد المنع بتتبني من الأول كل مرة من الإعدادات، فمفيش منع بيفضل ناسي */
+function rules() {
+  ruling = ruling.then(async () => {
+    const o = optsOf(), add = []; let id = 1; const mine = ['abdelrahmanfikry.github.io'];
+    for (const [site, l] of Object.entries(o.limits)) {
+      if (!l.block || !isOver(site)) continue; const on = domainsOf(site), keep = OWN.filter((x) => x !== site && siteOf(x) === site);
+      const not = (k) => (keep.length ? { [k]: keep } : {});
+      add.push({ id: id++, priority: 3, action: { type: 'redirect', redirect: { url: SITE + '?limit=' + encodeURIComponent(site) } }, condition: { requestDomains: [site], ...not('excludedRequestDomains'), resourceTypes: ['main_frame'] } });
+      add.push({ id: id++, priority: 3, action: { type: 'block' }, condition: { initiatorDomains: on, ...not('excludedInitiatorDomains'), excludedResourceTypes: ['main_frame'] } });
+    }
+    if (o.images) add.push({ id: id++, priority: 1, action: { type: 'block' }, condition: { excludedInitiatorDomains: mine, resourceTypes: ['image'] } });
+    if (o.video) { add.push({ id: id++, priority: 1, action: { type: 'block' }, condition: { resourceTypes: ['media'] } }); add.push({ id: id++, priority: 1, action: { type: 'block' }, condition: { requestDomains: VIDEO, excludedResourceTypes: ['main_frame'] } }); }
+    const old = await chrome.declarativeNetRequest.getDynamicRules(); await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: old.map((x) => x.id), addRules: add });
+  }).catch((e) => console.error(e));
+  return ruling;
+}
+const midnight = () => chrome.alarms.create('day', { when: new Date().setHours(24, 0, 5, 0) });
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'day') ready.then(() => { midnight(); badge(); return rules(); }); });
+function setOpts(b) {
+  const o = optsOf(), n = { limits: {}, video: b.video === true, images: b.images === true, spike: b.spike === true, badge: b.badge === true }, l = Object.entries(b.limits && typeof b.limits === 'object' ? b.limits : {});
+  if (l.length > 50) return false;
+  for (const [site, v] of l) { if (!/^[a-z0-9.-]{3,253}$/.test(site) || !site.includes('.') || !v || !(v.mb >= 1 && v.mb <= 1e6)) return false; n.limits[site] = { mb: Number(v.mb), block: v.block === true, free: v.free === true ? dayKey(Date.now()) : (o.limits[site] || {}).free || '' }; if (v.free === false) n.limits[site].free = ''; }
+  data.opts = n; for (const k of Object.keys(told)) if (/^(full|near):/.test(k)) delete told[k]; chrome.storage.session.set({ told }); save(); badge(); return true;
+}
+const ready = Promise.all([chrome.storage.local.get(['data', 'm:' + log.h]), chrome.storage.session.get(['tabs', 'told'])]).then(([a, b]) => { if (a.data && a.data.v === 1) data = a.data; log.m = a['m:' + log.h] || {}; if (!data.minutes) { data.minutes = Date.now(); save(); } if (b.tabs) tabs = b.tabs; if (b.told) told = b.told; })
   .then(() => chrome.tabs.query({})).then((l) => { for (const t of l) if (!tabs[t.id]) setTab(t.id, t.url); });
+ready.then(() => { badge(); chrome.alarms.get('day').then((a) => { if (!a) { midnight(); rules(); } }); });
 
 function save() {
   dirty = true; if (timer) return;
   timer = setTimeout(async () => {
-    timer = 0; dirty = false;
+    timer = 0; dirty = false; badge();
     const keys = Object.keys(data.days).sort(), old = dayKey(Date.now() - 62 * 864e5);
     for (const k of keys.slice(0, -400)) delete data.days[k];
     for (const k of keys) { const d = data.days[k]; if (d && k < old && Object.keys(d.sites).length) data.days[k] = { ...d, sites: {}, total: total(d) }; } // بعد شهرين الإجمالي بس
@@ -211,12 +262,13 @@ function report() {
   const days = []; for (const d = new Date(cy.start); dayKey(d) <= dayKey(t); d.setDate(d.getDate() + 1)) { const k = dayKey(d), x = data.days[k]; days.push({ d: k, total: x ? total(x)[0] + total(x)[1] : 0, home: null }); }
   let left = 0; for (const d = new Date(new Date(t).setHours(0, 0, 0, 0)); d < cy.end; d.setDate(d.getDate() + 1)) left++;
   const before = data.plan.beforeCycle === start ? data.plan.before : 0, month = range(start);
-  return { since: data.since, today: range(dayKey(t)), week: range(dayKey(wk)), month, days, plan: { gb: data.plan.gb, day: data.plan.day, before, used: month.total + before * 2 ** 30, start, end: dayKey(cy.end), left }, track: { on: !data.paused, auto: true, error: '' }, home: false, computer: true, saveError };
+  return { since: data.since, today: range(dayKey(t)), week: range(dayKey(wk)), month, days, plan: { gb: data.plan.gb, day: data.plan.day, before, used: month.total + before * 2 ** 30, start, end: dayKey(cy.end), left }, track: { on: !data.paused, auto: true, error: '' }, home: false, computer: true, saveError, opts: optsOf(), over: Object.keys(optsOf().limits).filter(isOver) };
 }
 function site(what, b) {
   b = b && typeof b === 'object' ? b : {};
   if (what === 'track') { data.paused = b.on !== true; save(); }
-  else if (what === 'clear') { data = { ...blank(), minutes: Date.now(), paused: data.paused, plan: { ...data.plan, before: 0 } }; log.m = {}; save();
+  else if (what === 'opts') { if (!setOpts(b)) return { error: 'BAD_LIMIT' }; return rules().then(() => ({ data: report() })); }
+  else if (what === 'clear') { data = { ...blank(), opts: data.opts, minutes: Date.now(), paused: data.paused, plan: { ...data.plan, before: 0 } }; log.m = {}; told = {}; chrome.storage.session.set({ told }); rules(); save();
     chrome.storage.local.get(null).then((a) => chrome.storage.local.remove(Object.keys(a).filter((k) => k.startsWith('m:') && k !== 'm:' + log.h))); }
   else if (what === 'plan') {
     const gb = Number(b.gb), day = Number(b.day), before = Number(b.before || 0);
