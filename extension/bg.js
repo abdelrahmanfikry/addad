@@ -1,0 +1,171 @@
+/* عدّاد: بيعدّ حجم اللي نزل واترفع لكل موقع. المحفوظ: اسم الموقع وعدد البايتات لكل يوم، على الجهاز بس.
+ * الموقع = الصفحة اللي إنت فاتحها، مش السيرفر: فيديو من googlevideo.com جوه يوتيوب بيتحسب على youtube.com. */
+'use strict';
+const SITE = 'https://abdelrahmanfikry.github.io/addad/';
+/* سيرفرات التخزين بتتحسب على صاحبها: فيديو يوتيوب بييجي من googlevideo.com */
+const OWNERS = Object.entries({
+  'youtube.com': 'googlevideo.com ytimg.com youtu.be youtube-nocookie.com ggpht.com youtubei.googleapis.com youtube.googleapis.com',
+  'google.com': 'gstatic.com googleapis.com googleusercontent.com google.com.eg google.com.sa gvt1.com gvt2.com googletagmanager.com google-analytics.com doubleclick.net googlesyndication.com',
+  'instagram.com': 'cdninstagram.com', 'facebook.com': 'fbcdn.net facebook.net fbsbx.com fb.com messenger.com', 'whatsapp.com': 'whatsapp.net',
+  'tiktok.com': 'tiktokcdn.com tiktokcdn-us.com tiktokcdn-eu.com tiktokv.com ttwstatic.com ibytedtos.com byteoversea.com',
+  'x.com': 'twitter.com twimg.com t.co', 'netflix.com': 'nflxvideo.net nflximg.net nflximg.com nflxext.com nflxso.net',
+  'github.com': 'githubusercontent.com githubassets.com', 'spotify.com': 'scdn.co spotifycdn.com', 'reddit.com': 'redd.it redditmedia.com redditstatic.com',
+  'twitch.tv': 'ttvnw.net jtvnw.net', 'steampowered.com': 'steamcontent.com steamstatic.com steamcommunity.com steamserver.net', 'telegram.org': 't.me telegram.me telesco.pe',
+  'chatgpt.com': 'openai.com oaistatic.com oaiusercontent.com', 'claude.ai': 'claudeusercontent.com', 'amazon.com': 'media-amazon.com ssl-images-amazon.com',
+  'windowsupdate.com': 'delivery.mp.microsoft.com update.microsoft.com', 'linkedin.com': 'licdn.com', 'pinterest.com': 'pinimg.com', 'discord.com': 'discordapp.com discordapp.net discord.gg',
+}).flatMap(([site, list]) => list.split(' ').map((d) => [d, site])).sort((a, b) => b[0].length - a[0].length);
+const HOSTED = /(?:^|\.)([a-z0-9-]+\.(?:github\.io|pages\.dev|workers\.dev|web\.app|firebaseapp\.com|netlify\.app|vercel\.app|blogspot\.com))$/;
+function siteOf(host) {
+  host = String(host).toLowerCase().replace(/\.$/, '');
+  if (/^[\d.]+$|:/.test(host)) return host;
+  if (/^(instagram|scontent[^.]*\.cdninstagram)\..*fbcdn\.net$/.test(host)) return 'instagram.com';
+  for (const [d, site] of OWNERS) if (host === d || host.endsWith('.' + d)) return site;
+  const hosted = HOSTED.exec(host);
+  if (hosted) return hosted[1];
+  const p = host.split('.');
+  const two = p.length > 2 && p[p.length - 1].length === 2 && /^(com|co|net|org|gov|edu|ac|mil|sch|or|ne|go|gob)$/.test(p[p.length - 2]);
+  return p.slice(two ? -3 : -2).join('.');
+}
+
+const dayKey = (t) => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+/* أول يوم في الباقة الحالية. يوم 31 في شهر أقصر = آخر يوم فيه */
+function cycleOf(now, day) {
+  const at = (y, m) => new Date(y, m, Math.min(day, new Date(y, m + 1, 0).getDate()));
+  const d = new Date(now), y = d.getFullYear(), m = d.getMonth();
+  const start = at(y, m) <= d ? at(y, m) : at(y, m - 1);
+  return { start, end: at(start.getFullYear(), start.getMonth() + 1) };
+}
+
+const isLocal = (ip) => /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|::1$|f[cd]|fe80)/i.test(ip || '');
+const blank = () => ({ v: 1, since: Date.now(), paused: false, plan: { gb: 0, day: 1, before: 0, beforeCycle: '' }, days: {} });
+let data = blank(), tabs = {}, saveError = '', dirty = false, timer = 0;
+const ready = Promise.all([chrome.storage.local.get('data'), chrome.storage.session.get('tabs')]).then(([a, b]) => { if (a.data && a.data.v === 1) data = a.data; if (b.tabs) tabs = b.tabs; });
+
+function save() {
+  dirty = true; if (timer) return;
+  timer = setTimeout(async () => {
+    timer = 0; dirty = false;
+    const keys = Object.keys(data.days).sort(), old = dayKey(Date.now() - 62 * 864e5);
+    for (const k of keys.slice(0, -400)) delete data.days[k];
+    for (const k of keys) { const d = data.days[k]; if (d && k < old && Object.keys(d.sites).length) data.days[k] = { sites: {}, total: total(d) }; } // بعد شهرين الإجمالي بس
+    try { await chrome.storage.local.set({ data }); saveError = ''; } catch (e) { saveError = 'SAVE_FAILED'; }
+  }, 1000);
+}
+function add(site, down, up, rough) {
+  if (data.paused || !site || !(down > 0 || up > 0)) return;
+  const k = dayKey(Date.now()), d = data.days[k] || (data.days[k] = { sites: {} });
+  const x = Object.hasOwn(d.sites, site) ? d.sites[site] : (d.sites[site] = [0, 0]);
+  x[0] += Math.round(down); x[1] += Math.round(up); if (rough) d.rough = (d.rough || 0) + Math.round(down); save();
+}
+
+/* ---------- الطلبات ---------- */
+const open = new Map();     // طلبات لسه شغّالة: رقم الطلب -> معلوماته
+const waiting = new Map();  // ردود من غير حجم أو وقفت في النص: مستنية قياس الصفحة
+const early = new Map();    // قياس وصل قبل ما الطلب يخلص
+const media = new Map();    // فيديو بلينك مباشر: الجزء اللي نزل
+const filter = { urls: ['http://*/*', 'https://*/*'] };
+const hostOf = (u) => { try { return new URL(u).hostname; } catch (e) { return ''; } };
+const keyOf = (tab, url) => tab + '|' + url.split('#')[0];
+const header = (d, n) => { const h = (d.responseHeaders || []).find((x) => x.name.toLowerCase() === n); return h ? h.value : null; };
+function trim(m, n) { while (m.size > n) m.delete(m.keys().next().value); }
+function siteFor(d) {
+  if (d.type === 'main_frame') return siteOf(hostOf(d.url));
+  if (d.tabId >= 0 && tabs[d.tabId]) return tabs[d.tabId];
+  return siteOf(hostOf(d.initiator && d.initiator !== 'null' ? d.initiator : d.url));
+}
+const on = (ev, fn, extra) => ev.addListener((d) => { ready.then(() => fn(d)); }, filter, extra);
+
+on(chrome.webRequest.onBeforeRequest, (d) => {
+  if (d.type === 'main_frame' && d.tabId >= 0) { tabs[d.tabId] = siteOf(hostOf(d.url)); chrome.storage.session.set({ tabs }); }
+  let up = 0; const b = d.requestBody;
+  if (b && b.raw) for (const p of b.raw) up += p.bytes ? p.bytes.byteLength : 0;
+  else if (b && b.formData) for (const [k, v] of Object.entries(b.formData)) for (const x of v) up += k.length + String(x).length + 2;
+  open.set(d.requestId, { site: siteFor(d), up }); trim(open, 5000);
+}, ['requestBody']);
+on(chrome.webRequest.onHeadersReceived, (d) => {
+  const o = open.get(d.requestId) || {}; o.site = o.site || siteFor(d); o.len = lengthOf(d); o.enc = header(d, 'content-encoding');
+  const m = /\/(\d+)$/.exec(header(d, 'content-range') || ''); if (m) o.whole = Number(m[1]);
+  open.set(d.requestId, o);
+}, ['responseHeaders']);
+function lengthOf(d) {
+  if (d.method === 'HEAD' || d.statusCode === 304 || d.statusCode === 204) return 0;
+  const n = header(d, 'content-length'); return n !== null && /^\d+$/.test(n) ? Number(n) : null;
+}
+on(chrome.webRequest.onCompleted, (d) => {
+  const o = open.get(d.requestId) || { site: siteFor(d), up: 0 }; open.delete(d.requestId);
+  if (d.fromCache || isLocal(d.ip)) return;
+  add(o.site, 0, o.up || 0);
+  const len = lengthOf(d), key = keyOf(d.tabId, d.url);
+  if (len !== null) { early.delete(key); if (d.type === 'media') seen(key, o.whole || len, len); return add(o.site, len, 0); }
+  settle(key, { site: o.site, enc: header(d, 'content-encoding') });
+}, ['responseHeaders']);
+on(chrome.webRequest.onErrorOccurred, (d) => {
+  const o = open.get(d.requestId); open.delete(d.requestId);
+  if (!o || d.fromCache || isLocal(d.ip) || o.len === undefined) return; // وقف قبل ما أي حاجة تنزل
+  add(o.site, 0, o.up || 0);
+  const key = keyOf(d.tabId, d.url);
+  if (d.type === 'media') { const m = seen(key, o.whole || o.len || 0, 0); m.site = o.site; return mediaAdd(m); }
+  settle(key, { site: o.site, enc: o.enc, max: o.len === null ? Infinity : o.len });
+});
+/* رد من غير حجم: ناخد قياس الصفحة لو وصل، أو نستناه */
+function settle(key, w) {
+  const e = early.get(key);
+  if (e) { early.delete(key); if (e.exact) return add(w.site, Math.min(e.exact, w.max || Infinity), 0); take(w, e.n); }
+  waiting.set(key, w); trim(waiting, 3000);
+}
+// قياس الصفحة بعد فك الضغط، فالنص المضغوط بيتقدّر بربع حجمه
+function take(w, n) { const b = Math.min(w.enc ? n / 4 : n, (w.max === undefined ? Infinity : w.max) - (w.got || 0)); if (b > 0) { w.got = (w.got || 0) + b; add(w.site, b, 0, !!w.enc); } }
+function seen(key, whole, full) { const m = media.get(key) || { part: 0, got: 0 }; m.whole = whole || m.whole; m.got += full; media.set(key, m); trim(media, 300); return m; }
+function mediaAdd(m) { const b = m.part * (m.whole || 0) - m.got; if (b > 0 && m.site) { m.got += b; add(m.site, b, 0, true); } }
+
+/* ---------- الرسايل ---------- */
+function measured(m, tab) {
+  if (m.type === 'media') {
+    if (!(m.part >= 0 && m.part <= 1)) return;
+    const x = seen(keyOf(tab, m.url), 0, 0); x.part = Math.max(x.part, m.part); return mediaAdd(x);
+  }
+  for (const it of (Array.isArray(m.list) ? m.list : []).slice(0, 2000)) {
+    const [url, n] = it; if (typeof url !== 'string' || !Number.isFinite(n) || n < 0 || n > 2 ** 40) continue;
+    const key = keyOf(tab, url), w = waiting.get(key);
+    if (w && m.type === 'exact') { waiting.delete(key); add(w.site, Math.min(n, w.max === undefined ? Infinity : w.max) - (w.got || 0), 0); continue; }
+    if (w) { take(w, n); continue; }
+    const e = early.get(key) || { n: 0 }; if (m.type === 'exact') e.exact = n; else e.n += n;
+    early.delete(key); early.set(key, e); trim(early, 3000);
+  }
+}
+const total = (d) => Object.values(d.sites).reduce((a, n) => [a[0] + n[0], a[1] + n[1]], d.total ? [...d.total] : [0, 0]);
+function range(from) {
+  const sites = {}; let down = 0, up = 0, rough = 0;
+  for (const [k, d] of Object.entries(data.days)) {
+    if (k < from) continue; const t = total(d); down += t[0]; up += t[1]; rough += d.rough || 0;
+    for (const [s, n] of Object.entries(d.sites)) { const x = Object.hasOwn(sites, s) ? sites[s] : (sites[s] = [0, 0]); x[0] += n[0]; x[1] += n[1]; }
+  }
+  const list = Object.entries(sites).map(([site, n]) => ({ site, down: n[0], up: n[1] })).sort((a, b) => b.down + b.up - a.down - a.up);
+  return { down, up, total: down + up, measured: down + up, home: null, rough, count: list.length, sites: list.slice(0, 200) };
+}
+function report() {
+  const t = Date.now(), cy = cycleOf(t, data.plan.day), start = dayKey(cy.start), wk = new Date(t); wk.setDate(wk.getDate() - 6);
+  const days = []; for (const d = new Date(cy.start); dayKey(d) <= dayKey(t); d.setDate(d.getDate() + 1)) { const k = dayKey(d), x = data.days[k]; days.push({ d: k, total: x ? total(x)[0] + total(x)[1] : 0, home: null }); }
+  let left = 0; for (const d = new Date(new Date(t).setHours(0, 0, 0, 0)); d < cy.end; d.setDate(d.getDate() + 1)) left++;
+  const before = data.plan.beforeCycle === start ? data.plan.before : 0, month = range(start);
+  return { since: data.since, today: range(dayKey(t)), week: range(dayKey(wk)), month, days, plan: { gb: data.plan.gb, day: data.plan.day, before, used: month.total + before * 2 ** 30, start, end: dayKey(cy.end), left }, track: { on: !data.paused, auto: true, error: '' }, home: false, computer: true, saveError };
+}
+function site(what, b) {
+  b = b && typeof b === 'object' ? b : {};
+  if (what === 'track') { data.paused = b.on !== true; save(); }
+  else if (what === 'clear') { data = { ...blank(), paused: data.paused, plan: { ...data.plan, before: 0 } }; save(); }
+  else if (what === 'plan') {
+    const gb = Number(b.gb), day = Number(b.day), before = Number(b.before || 0);
+    if (!(gb >= 0 && gb <= 1e5) || !Number.isInteger(day) || day < 1 || day > 31 || !(before >= 0 && before <= 1e5)) return { error: 'BAD_PLAN' };
+    data.plan = { gb, day, before, beforeCycle: dayKey(cycleOf(Date.now(), day).start) }; save();
+  } else if (what) return { error: 'NOT_FOUND' };
+  return { data: report() };
+}
+chrome.runtime.onMessage.addListener((m, from, reply) => {
+  if (!m || from.id !== chrome.runtime.id || !from.tab) return;
+  if (m.type === 'site') { if (from.frameId !== 0 || !String(from.url).startsWith(SITE)) return; ready.then(() => reply(site(m.what, m.body))); return true; }
+  ready.then(() => measured(m, from.tab.id));
+});
+chrome.tabs.onRemoved.addListener((id) => ready.then(() => { delete tabs[id]; chrome.storage.session.set({ tabs }); }));
+chrome.action.onClicked.addListener(() => chrome.tabs.create({ url: SITE }));
+chrome.runtime.onInstalled.addListener((e) => { if (e.reason === 'install') chrome.tabs.create({ url: SITE }); });

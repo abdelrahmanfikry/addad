@@ -1,0 +1,21 @@
+/* بيوصّل القياسات من الصفحة للإضافة */
+(() => {
+  'use strict';
+  const send = (m) => { try { chrome.runtime.sendMessage(m).catch(() => {}); } catch (e) { /* الإضافة اتحدّثت والصفحة قديمة */ } };
+  addEventListener('message', (e) => {
+    const d = e.data; if (e.source !== window || !d || typeof d !== 'object') return;
+    if (d.__addad === 'sizes' && Array.isArray(d.list)) send({ type: 'sizes', list: d.list.slice(0, 200) });
+    if (d.__addad === 'media') send({ type: 'media', url: String(d.url), part: Number(d.part) });
+  });
+  // المتصفح نفسه بيقول الحجم الحقيقي للصفحة ولأي ملف السيرفر بتاعه سامح
+  try {
+    let list = [], t = 0;
+    const flush = () => { t = 0; if (list.length) send({ type: 'exact', list: list.splice(0) }); };
+    new PerformanceObserver((l) => {
+      for (const p of l.getEntries()) if (p.transferSize > 0 && /^https?:/.test(p.name)) list.push([p.name, p.encodedBodySize]);
+      if (!t && list.length) t = setTimeout(flush, 300);
+    }).observe({ type: 'resource', buffered: true });
+    addEventListener('load', () => setTimeout(() => { const n = performance.getEntriesByType('navigation')[0]; if (n && n.transferSize > 0) send({ type: 'exact', list: [[n.name, n.encodedBodySize]] }); }, 0));
+    addEventListener('pagehide', flush);
+  } catch (e) { /* متصفح قديم */ }
+})();
