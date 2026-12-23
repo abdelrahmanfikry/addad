@@ -161,7 +161,7 @@ function take(u) {
   if (prev && v >= prev.v && t - prev.t > 500) { rate = (v - prev.v) / (t - prev.t) * 1000; pulse = [...pulse, rate].slice(-60); } prev = { t, v };
   U = u; err = ''; warnPlan();
 }
-async function load() { if (busy) return; busy = true; try { take(await call()); if (hit && !load.hit) { load.hit = 1; if (U.over && U.over.includes(hit)) { paint(); ACT.opts(); toast(hit + ' ' + T('وصل للحد بتاع النهارده.', 'reached its limit for today.')); } } if (get('trip')) await loadEver(); await loadTimed(); } catch (e) { err = e.message; rate = null; } busy = false; paint(); }
+async function load() { if (busy) return; busy = true; try { take(await call()); if (hit && !load.hit) { load.hit = 1; if (U.over && U.over.includes(hit)) { paint(); ACT.opts(); toast(hit + ' ' + T('وصل للحد بتاع النهارده.', 'reached its limit for today.')); } } if (get('trip')) await loadEver(); await loadTimed(); } catch (e) { err = e.message; rate = null; } busy = false; const sig = (U ? U.today.total + '|' + (U.month ? U.month.total : 0) + '|' + (U.over || []).length : '') + '|' + err + '|' + range + '|' + all + '|' + find + '|' + page + '|' + LANG + '|' + dark; const dlg = $('#dlg'); if (sig === pollSig && !(dlg && dlg.open) && page !== 'speed') return; pollSig = sig; paint(); }
 async function send(what, body) { try { take(await call(what, body)); paint(); return true; } catch (e) { toast(why(e.message)); return false; } }
 function warnPlan() {
   const p = U.plan; if (!p.gb) return; const x = p.used / (p.gb * GB) * 100, l = x >= 100 ? 100 : x >= 80 ? 80 : 0, k = p.start + ':' + p.gb + ':' + l; if (!l || get('warned') === k) return; put('warned', k);
@@ -325,7 +325,7 @@ const how = () => h`<section class="card"><details><summary>${T('بيحسب إي
 
 /* ===== سرعة النت: القياس من سيرفرات speed.cloudflare.com ===== */
 const pageOf = () => (location.hash === '#speed' ? 'speed' : 'usage');
-let page = pageOf(), test = null, last = null, sp = {};
+let page = pageOf(), test = null, last = null, sp = {}, pollSig = null;
 const CF = 'https://speed.cloudflare.com/', MARKS = [0, 5, 10, 25, 50, 100, 250, 500, 1000];
 const past = () => { try { const l = JSON.parse(get('speed') || '[]'); return Array.isArray(l) ? l.filter((x) => x && x.t > 0 && x.down >= 0 && x.up >= 0 && x.ping >= 0) : []; } catch (e) { return []; } };
 const spot = (v) => { for (let i = 1; i < MARKS.length; i++) if (v <= MARKS[i]) return (i - 1 + (v - MARKS[i - 1]) / (MARKS[i] - MARKS[i - 1])) / (MARKS.length - 1); return 1; };
@@ -431,6 +431,7 @@ function view() {
 }
 let howEl;
 function paint(force) {
+  pollSig = null;
   if (page === 'speed' && test && force !== true) return; // الاختبار بيرسم نفسه
   const a = document.activeElement, id = a && a.id, sel = id === 'q' ? [a.selectionStart, a.selectionEnd] : null;
   document.documentElement.lang = T('ar', 'en'); document.documentElement.dir = T('rtl', 'ltr'); document.title = page === 'speed' ? T('عدّاد: سرعة النت', 'Addad: internet speed') : (PROGRAM && U ? plain(U.today.total) + ' ' + T('النهارده', 'today') + ' · ' : '') + T('عدّاد: سحبت كام من النت؟', 'Addad: how much data did you use?');
