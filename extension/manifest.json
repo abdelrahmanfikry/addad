@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "عدّاد: كل موقع سحب كام",
   "description": "بيعدّ كل موقع سحب كام من النت في المتصفح ده، والأرقام بتظهر في موقع عدّاد وبتفضل على جهازك.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "minimum_chrome_version": "111",
   "permissions": ["webRequest", "storage"],
   "host_permissions": ["http://*/*", "https://*/*"],

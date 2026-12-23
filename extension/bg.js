@@ -64,19 +64,22 @@ const waiting = new Map();  // ردود من غير حجم أو وقفت في ا
 const early = new Map();    // قياس وصل قبل ما الطلب يخلص
 const media = new Map();    // فيديو بلينك مباشر: الجزء اللي نزل
 const filter = { urls: ['http://*/*', 'https://*/*'] };
+// خدمات بتستاهل سطر لوحدها بدل ما تدوب في google.com أو microsoft.com
+const OWN = ['meet.google.com', 'mail.google.com', 'drive.google.com', 'docs.google.com', 'photos.google.com', 'teams.microsoft.com', 'teams.live.com', 'teams.cloud.microsoft'];
+const pageSite = (host) => (OWN.includes(host) ? host : siteOf(host));
 const hostOf = (u) => { try { return new URL(u).hostname; } catch (e) { return ''; } };
 const keyOf = (tab, url) => tab + '|' + url.split('#')[0];
 const header = (d, n) => { const h = (d.responseHeaders || []).find((x) => x.name.toLowerCase() === n); return h ? h.value : null; };
 function trim(m, n) { while (m.size > n) m.delete(m.keys().next().value); }
 function siteFor(d) {
-  if (d.type === 'main_frame') return siteOf(hostOf(d.url));
+  if (d.type === 'main_frame') return pageSite(hostOf(d.url));
   if (d.tabId >= 0 && tabs[d.tabId]) return tabs[d.tabId];
-  return siteOf(hostOf(d.initiator && d.initiator !== 'null' ? d.initiator : d.url));
+  return pageSite(hostOf(d.initiator && d.initiator !== 'null' ? d.initiator : d.url));
 }
 const on = (ev, fn, extra) => ev.addListener((d) => { ready.then(() => fn(d)); }, filter, extra);
 
 on(chrome.webRequest.onBeforeRequest, (d) => {
-  if (d.type === 'main_frame' && d.tabId >= 0) { tabs[d.tabId] = siteOf(hostOf(d.url)); chrome.storage.session.set({ tabs }); }
+  if (d.type === 'main_frame' && d.tabId >= 0) { tabs[d.tabId] = pageSite(hostOf(d.url)); chrome.storage.session.set({ tabs }); }
   let up = 0; const b = d.requestBody;
   if (b && b.raw) for (const p of b.raw) up += p.bytes ? p.bytes.byteLength : 0;
   else if (b && b.formData) for (const [k, v] of Object.entries(b.formData)) for (const x of v) up += k.length + String(x).length + 2;
@@ -119,7 +122,8 @@ function seen(key, whole, full) { const m = media.get(key) || { part: 0, got: 0 
 function mediaAdd(m) { const b = m.part * (m.whole || 0) - m.got; if (b > 0 && m.site) { m.got += b; add(m.site, b, 0, true); } }
 
 /* ---------- الرسايل ---------- */
-function measured(m, tab) {
+function measured(m, tab, page) {
+  if (m.type === 'live') { const ok = (n) => Number.isFinite(n) && n >= 0 && n < 2 ** 36; if (ok(m.down) && ok(m.up)) add(tabs[tab] || pageSite(hostOf(page)), m.down, m.up); return; }
   if (m.type === 'media') {
     if (!(m.part >= 0 && m.part <= 1)) return;
     const x = seen(keyOf(tab, m.url), 0, 0); x.part = Math.max(x.part, m.part); return mediaAdd(x);
@@ -164,7 +168,7 @@ function site(what, b) {
 chrome.runtime.onMessage.addListener((m, from, reply) => {
   if (!m || from.id !== chrome.runtime.id || !from.tab) return;
   if (m.type === 'site') { if (from.frameId !== 0 || !String(from.url).startsWith(SITE)) return; ready.then(() => reply(site(m.what, m.body))); return true; }
-  ready.then(() => measured(m, from.tab.id));
+  ready.then(() => measured(m, from.tab.id, from.tab.url || from.url || ''));
 });
 chrome.tabs.onRemoved.addListener((id) => ready.then(() => { delete tabs[id]; chrome.storage.session.set({ tabs }); }));
 chrome.action.onClicked.addListener(() => chrome.tabs.create({ url: SITE }));

@@ -24,11 +24,34 @@
     const s = XMLHttpRequest.prototype.send;
     XMLHttpRequest.prototype.send = function send() { let last = 0; const on = (e) => { add(this.responseURL, e.loaded - last); last = e.loaded; }; this.addEventListener('progress', on); return s.apply(this, arguments); };
   });
+  // الميتنج والمكالمات (WebRTC): المتصفح نفسه عنده عدّاد لكل اتصال، فبناخد الفرق كل 3 ثواني
+  let down = 0, up = 0, liveTimer = 0;
+  const live = () => { liveTimer = 0; if (!(down > 0 || up > 0)) return; window.postMessage({ __addad: 'live', down, up }, location.origin === 'null' ? '*' : location.origin); down = up = 0; };
+  const pass = (d, u) => { down += d; up += u; if (!liveTimer) liveTimer = setTimeout(live, 1000); };
+  const calls = new Map(); let poll = 0;
+  async function read(pc, last) {
+    const now = new Map(); let any = false;
+    for (const x of (await pc.getStats()).values()) if (x.type === 'transport') { any = true; now.set(x.id, [x.bytesReceived || 0, x.bytesSent || 0]); }
+    if (!any) return;
+    for (const [id, n] of now) { const l = last.get(id) || [0, 0]; pass(Math.max(0, n[0] - l[0]), Math.max(0, n[1] - l[1])); last.set(id, n); }
+  }
+  function tick() {
+    for (const [pc, last] of calls) { if (pc.connectionState === 'closed') calls.delete(pc); else read(pc, last).catch(() => {}); }
+    if (!calls.size) { clearInterval(poll); poll = 0; }
+  }
+  const watch = (name, seen) => quiet(() => { const C = window[name]; if (C) window[name] = new Proxy(C, { construct(t, a, n) { const o = Reflect.construct(t, a, n); quiet(() => seen(o)); return o; } }); });
+  const call = (pc) => { calls.set(pc, new Map()); if (!poll) poll = setInterval(tick, 3000); };
+  watch('RTCPeerConnection', call);
+  if (window.webkitRTCPeerConnection) quiet(() => { window.webkitRTCPeerConnection = window.RTCPeerConnection; });
+  // رسايل الشات المباشرة (WebSocket)
+  const len = (x) => (typeof x === 'string' ? x.length : x ? x.byteLength || x.size || 0 : 0);
+  watch('WebSocket', (ws) => ws.addEventListener('message', (e) => pass(len(e.data), 0)));
+  quiet(() => { const s = WebSocket.prototype.send; WebSocket.prototype.send = function send(x) { quiet(() => pass(0, len(x))); return s.apply(this, arguments); }; });
   // فيديو متحمّل بلينك مباشر: بيتحمّل منه جزء بس، فبنقيس الجزء اللي نزل فعلًا
   document.addEventListener('progress', (e) => quiet(() => {
     const v = e.target; if (!(v instanceof HTMLMediaElement) || !/^https?:/.test(v.currentSrc) || !(v.duration > 0) || v.duration === Infinity) return;
     let t = 0; for (let i = 0; i < v.buffered.length; i++) t += v.buffered.end(i) - v.buffered.start(i);
     window.postMessage({ __addad: 'media', url: v.currentSrc, part: Math.min(1, t / v.duration) }, location.origin === 'null' ? '*' : location.origin);
   }), true);
-  addEventListener('pagehide', send);
+  addEventListener('pagehide', () => { send(); live(); });
 })();
