@@ -5,7 +5,7 @@
   addEventListener('message', (e) => {
     const d = e.data; if (e.source !== window || !d || typeof d !== 'object') return;
     if (d.__addad === 'sizes' && Array.isArray(d.list)) send({ type: 'sizes', list: d.list.slice(0, 200) });
-    if (d.__addad === 'live') send({ type: 'live', down: Number(d.down), up: Number(d.up) });
+    if (d.__addad === 'live') send({ type: 'live', down: Number(d.down), up: Number(d.up), call: d.call === true });
     if (d.__addad === 'media') send({ type: 'media', url: String(d.url), part: Number(d.part) });
   });
   // المتصفح نفسه بيقول الحجم الحقيقي للصفحة ولأي ملف السيرفر بتاعه سامح

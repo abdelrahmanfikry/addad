@@ -39,7 +39,8 @@ function cycleOf(now, day) {
 const isLocal = (ip) => /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|::1$|f[cd]|fe80)/i.test(ip || '');
 const blank = () => ({ v: 1, since: Date.now(), paused: false, plan: { gb: 0, day: 1, before: 0, beforeCycle: '' }, days: {} });
 let data = blank(), tabs = {}, saveError = '', dirty = false, timer = 0;
-const ready = Promise.all([chrome.storage.local.get('data'), chrome.storage.session.get('tabs')]).then(([a, b]) => { if (a.data && a.data.v === 1) data = a.data; if (b.tabs) tabs = b.tabs; });
+const ready = Promise.all([chrome.storage.local.get('data'), chrome.storage.session.get('tabs')]).then(([a, b]) => { if (a.data && a.data.v === 1) data = a.data; if (b.tabs) tabs = b.tabs; })
+  .then(() => chrome.tabs.query({})).then((l) => { for (const t of l) if (!tabs[t.id]) setTab(t.id, t.url); });
 
 function save() {
   dirty = true; if (timer) return;
@@ -47,15 +48,18 @@ function save() {
     timer = 0; dirty = false;
     const keys = Object.keys(data.days).sort(), old = dayKey(Date.now() - 62 * 864e5);
     for (const k of keys.slice(0, -400)) delete data.days[k];
-    for (const k of keys) { const d = data.days[k]; if (d && k < old && Object.keys(d.sites).length) data.days[k] = { sites: {}, total: total(d) }; } // بعد شهرين الإجمالي بس
+    for (const k of keys) { const d = data.days[k]; if (d && k < old && Object.keys(d.sites).length) data.days[k] = { ...d, sites: {}, total: total(d) }; } // بعد شهرين الإجمالي بس
     try { await chrome.storage.local.set({ data }); saveError = ''; } catch (e) { saveError = 'SAVE_FAILED'; }
   }, 1000);
 }
-function add(site, down, up, rough) {
+const KINDS = ['video', 'image', 'call', 'download', 'page'];
+function add(site, down, up, rough, kind) {
   if (data.paused || !site || !(down > 0 || up > 0)) return;
   const k = dayKey(Date.now()), d = data.days[k] || (data.days[k] = { sites: {} });
   const x = Object.hasOwn(d.sites, site) ? d.sites[site] : (d.sites[site] = [0, 0]);
-  x[0] += Math.round(down); x[1] += Math.round(up); if (rough) d.rough = (d.rough || 0) + Math.round(down); save();
+  x[0] += Math.round(down); x[1] += Math.round(up); if (rough) d.rough = (d.rough || 0) + Math.round(down);
+  const all = Math.round(down) + Math.round(up), h = new Date().getHours(), t = KINDS.includes(kind) ? kind : 'page';
+  d.kinds = d.kinds || {}; d.kinds[t] = (d.kinds[t] || 0) + all; d.hours = d.hours || {}; d.hours[h] = (d.hours[h] || 0) + all; save();
 }
 
 /* ---------- الطلبات ---------- */
@@ -71,22 +75,34 @@ const hostOf = (u) => { try { return new URL(u).hostname; } catch (e) { return '
 const keyOf = (tab, url) => tab + '|' + url.split('#')[0];
 const header = (d, n) => { const h = (d.responseHeaders || []).find((x) => x.name.toLowerCase() === n); return h ? h.value : null; };
 function trim(m, n) { while (m.size > n) m.delete(m.keys().next().value); }
+const isPage = (u) => /^https?:/.test(u || '');
+function setTab(id, url) { if (isPage(url)) { tabs[id] = pageSite(hostOf(url)); chrome.storage.session.set({ tabs }); } }
+/* الموقع = الصفحة المفتوحة في التاب. الطلب من الصفحة نفسها بيقول هو جاي منين، ومن إطار جواها بنرجع لعنوان التاب */
 function siteFor(d) {
+  const from = isPage(d.initiator) ? pageSite(hostOf(d.initiator)) : '';
   if (d.type === 'main_frame') return pageSite(hostOf(d.url));
-  if (d.tabId >= 0 && tabs[d.tabId]) return tabs[d.tabId];
-  return pageSite(hostOf(d.initiator && d.initiator !== 'null' ? d.initiator : d.url));
+  if (d.tabId >= 0 && d.frameId > 0 && tabs[d.tabId]) return tabs[d.tabId];
+  return from || tabs[d.tabId] || pageSite(hostOf(d.url));
+}
+const isFile = (d) => /attachment/i.test(header(d, 'content-disposition') || '') || (d.type === 'main_frame' && /octet-stream|zip|x-msdownload|x-rar|7z|android/i.test(header(d, 'content-type') || ''));
+function kindOf(d) {
+  const t = header(d, 'content-type') || '', h = hostOf(d.url);
+  if (isFile(d)) return 'download';
+  if (d.type === 'media' || /^(video|audio)\/|yt-ump|mpegurl|dash\+xml/i.test(t) || h.endsWith('googlevideo.com') || h.endsWith('nflxvideo.net')) return 'video';
+  return d.type === 'image' || /^image\//i.test(t) ? 'image' : 'page';
 }
 const on = (ev, fn, extra) => ev.addListener((d) => { ready.then(() => fn(d)); }, filter, extra);
 
 on(chrome.webRequest.onBeforeRequest, (d) => {
-  if (d.type === 'main_frame' && d.tabId >= 0) { tabs[d.tabId] = pageSite(hostOf(d.url)); chrome.storage.session.set({ tabs }); }
   let up = 0; const b = d.requestBody;
   if (b && b.raw) for (const p of b.raw) up += p.bytes ? p.bytes.byteLength : 0;
   else if (b && b.formData) for (const [k, v] of Object.entries(b.formData)) for (const x of v) up += k.length + String(x).length + 2;
   open.set(d.requestId, { site: siteFor(d), up }); trim(open, 5000);
 }, ['requestBody']);
 on(chrome.webRequest.onHeadersReceived, (d) => {
-  const o = open.get(d.requestId) || {}; o.site = o.site || siteFor(d); o.len = lengthOf(d); o.enc = header(d, 'content-encoding');
+  const o = open.get(d.requestId) || {}; o.site = o.site || siteFor(d); o.len = lengthOf(d); o.enc = header(d, 'content-encoding'); o.kind = kindOf(d);
+  if (o.kind === 'download') { if (isPage(d.initiator)) o.site = pageSite(hostOf(d.initiator)); }
+  else if (d.type === 'main_frame' && d.tabId >= 0 && d.statusCode < 300 && d.statusCode !== 204) setTab(d.tabId, d.url);
   const m = /\/(\d+)$/.exec(header(d, 'content-range') || ''); if (m) o.whole = Number(m[1]);
   open.set(d.requestId, o);
 }, ['responseHeaders']);
@@ -97,33 +113,50 @@ function lengthOf(d) {
 on(chrome.webRequest.onCompleted, (d) => {
   const o = open.get(d.requestId) || { site: siteFor(d), up: 0 }; open.delete(d.requestId);
   if (d.fromCache || isLocal(d.ip)) return;
-  add(o.site, 0, o.up || 0);
+  const kind = o.kind || kindOf(d); add(o.site, 0, o.up || 0, false, kind);
   const len = lengthOf(d), key = keyOf(d.tabId, d.url);
-  if (len !== null) { early.delete(key); if (d.type === 'media') seen(key, o.whole || len, len); return add(o.site, len, 0); }
-  settle(key, { site: o.site, enc: header(d, 'content-encoding') });
+  if (len !== null) { early.delete(key); if (d.type === 'media') seen(key, o.whole || len, len); return add(o.site, len, 0, false, kind); }
+  if (kind === 'download') return file(d.url, { site: o.site });
+  settle(key, { site: o.site, kind, enc: header(d, 'content-encoding') });
 }, ['responseHeaders']);
 on(chrome.webRequest.onErrorOccurred, (d) => {
   const o = open.get(d.requestId); open.delete(d.requestId);
   if (!o || d.fromCache || isLocal(d.ip) || o.len === undefined) return; // وقف قبل ما أي حاجة تنزل
-  add(o.site, 0, o.up || 0);
+  add(o.site, 0, o.up || 0, false, o.kind);
   const key = keyOf(d.tabId, d.url);
+  if (o.kind === 'download') return file(d.url, { site: o.site });
   if (d.type === 'media') { const m = seen(key, o.whole || o.len || 0, 0); m.site = o.site; return mediaAdd(m); }
-  settle(key, { site: o.site, enc: o.enc, max: o.len === null ? Infinity : o.len });
+  settle(key, { site: o.site, kind: o.kind, enc: o.enc, max: o.len === null ? Infinity : o.len });
 });
+/* تنزيل من غير حجم أو اتلغى في النص: قايمة التنزيلات في المتصفح عارفة نزل منه كام */
+async function file(url, w, tries = 0) {
+  const list = await chrome.downloads.search({ orderBy: ['-startTime'], limit: 50 }).catch(() => []);
+  const x = list.find((i) => i.finalUrl === url || i.url === url);
+  if ((!x || x.state === 'in_progress') && tries < 5) return setTimeout(() => file(url, w, tries + 1), 700);
+  if (x) add(w.site, Math.max(x.bytesReceived, got.get(x.id) || 0), 0, false, 'download');
+}
+// المتصفح بيصفّر رقم التنزيل لما يتلغي، فبنتابعه كل ثانية وهو نازل
+const got = new Map(); let follow = 0;
+async function progress() {
+  const list = await chrome.downloads.search({ state: 'in_progress' }).catch(() => []);
+  for (const x of list) if (x.bytesReceived > 0) got.set(x.id, x.bytesReceived);
+  trim(got, 200); if (!list.length) { clearInterval(follow); follow = 0; }
+}
+chrome.downloads.onCreated.addListener(() => { if (!follow) follow = setInterval(progress, 1000); });
 /* رد من غير حجم: ناخد قياس الصفحة لو وصل، أو نستناه */
 function settle(key, w) {
   const e = early.get(key);
-  if (e) { early.delete(key); if (e.exact) return add(w.site, Math.min(e.exact, w.max || Infinity), 0); take(w, e.n); }
+  if (e) { early.delete(key); if (e.exact) return add(w.site, Math.min(e.exact, w.max || Infinity), 0, false, w.kind); take(w, e.n); }
   waiting.set(key, w); trim(waiting, 3000);
 }
 // قياس الصفحة بعد فك الضغط، فالنص المضغوط بيتقدّر بربع حجمه
-function take(w, n) { const b = Math.min(w.enc ? n / 4 : n, (w.max === undefined ? Infinity : w.max) - (w.got || 0)); if (b > 0) { w.got = (w.got || 0) + b; add(w.site, b, 0, !!w.enc); } }
+function take(w, n) { const b = Math.min(w.enc ? n / 4 : n, (w.max === undefined ? Infinity : w.max) - (w.got || 0)); if (b > 0) { w.got = (w.got || 0) + b; add(w.site, b, 0, !!w.enc, w.kind); } }
 function seen(key, whole, full) { const m = media.get(key) || { part: 0, got: 0 }; m.whole = whole || m.whole; m.got += full; media.set(key, m); trim(media, 300); return m; }
-function mediaAdd(m) { const b = m.part * (m.whole || 0) - m.got; if (b > 0 && m.site) { m.got += b; add(m.site, b, 0, true); } }
+function mediaAdd(m) { const b = m.part * (m.whole || 0) - m.got; if (b > 0 && m.site) { m.got += b; add(m.site, b, 0, true, 'video'); } }
 
 /* ---------- الرسايل ---------- */
 function measured(m, tab, page) {
-  if (m.type === 'live') { const ok = (n) => Number.isFinite(n) && n >= 0 && n < 2 ** 36; if (ok(m.down) && ok(m.up)) add(tabs[tab] || pageSite(hostOf(page)), m.down, m.up); return; }
+  if (m.type === 'live') { const ok = (n) => Number.isFinite(n) && n >= 0 && n < 2 ** 36; if (ok(m.down) && ok(m.up)) add(isPage(page) ? pageSite(hostOf(page)) : tabs[tab], m.down, m.up, false, m.call ? 'call' : 'page'); return; }
   if (m.type === 'media') {
     if (!(m.part >= 0 && m.part <= 1)) return;
     const x = seen(keyOf(tab, m.url), 0, 0); x.part = Math.max(x.part, m.part); return mediaAdd(x);
@@ -131,7 +164,7 @@ function measured(m, tab, page) {
   for (const it of (Array.isArray(m.list) ? m.list : []).slice(0, 2000)) {
     const [url, n] = it; if (typeof url !== 'string' || !Number.isFinite(n) || n < 0 || n > 2 ** 40) continue;
     const key = keyOf(tab, url), w = waiting.get(key);
-    if (w && m.type === 'exact') { waiting.delete(key); add(w.site, Math.min(n, w.max === undefined ? Infinity : w.max) - (w.got || 0), 0); continue; }
+    if (w && m.type === 'exact') { waiting.delete(key); add(w.site, Math.min(n, w.max === undefined ? Infinity : w.max) - (w.got || 0), 0, false, w.kind); continue; }
     if (w) { take(w, n); continue; }
     const e = early.get(key) || { n: 0 }; if (m.type === 'exact') e.exact = n; else e.n += n;
     early.delete(key); early.set(key, e); trim(early, 3000);
@@ -139,13 +172,15 @@ function measured(m, tab, page) {
 }
 const total = (d) => Object.values(d.sites).reduce((a, n) => [a[0] + n[0], a[1] + n[1]], d.total ? [...d.total] : [0, 0]);
 function range(from) {
-  const sites = {}; let down = 0, up = 0, rough = 0;
+  const sites = {}, kinds = {}, hours = Array(24).fill(0); let down = 0, up = 0, rough = 0;
   for (const [k, d] of Object.entries(data.days)) {
     if (k < from) continue; const t = total(d); down += t[0]; up += t[1]; rough += d.rough || 0;
+    for (const [n, v] of Object.entries(d.kinds || {})) kinds[n] = (kinds[n] || 0) + v;
+    for (const [n, v] of Object.entries(d.hours || {})) if (n >= 0 && n < 24) hours[n] += v;
     for (const [s, n] of Object.entries(d.sites)) { const x = Object.hasOwn(sites, s) ? sites[s] : (sites[s] = [0, 0]); x[0] += n[0]; x[1] += n[1]; }
   }
   const list = Object.entries(sites).map(([site, n]) => ({ site, down: n[0], up: n[1] })).sort((a, b) => b.down + b.up - a.down - a.up);
-  return { down, up, total: down + up, measured: down + up, home: null, rough, count: list.length, sites: list.slice(0, 200) };
+  return { down, up, total: down + up, measured: down + up, home: null, rough, kinds, hours, count: list.length, sites: list.slice(0, 200) };
 }
 function report() {
   const t = Date.now(), cy = cycleOf(t, data.plan.day), start = dayKey(cy.start), wk = new Date(t); wk.setDate(wk.getDate() - 6);
@@ -162,7 +197,8 @@ function site(what, b) {
     const gb = Number(b.gb), day = Number(b.day), before = Number(b.before || 0);
     if (!(gb >= 0 && gb <= 1e5) || !Number.isInteger(day) || day < 1 || day > 31 || !(before >= 0 && before <= 1e5)) return { error: 'BAD_PLAN' };
     data.plan = { gb, day, before, beforeCycle: dayKey(cycleOf(Date.now(), day).start) }; save();
-  } else if (what) return { error: 'NOT_FOUND' };
+  } else if (what === 'export') return { data: { days: data.days } };
+  else if (what) return { error: 'NOT_FOUND' };
   return { data: report() };
 }
 chrome.runtime.onMessage.addListener((m, from, reply) => {
@@ -170,6 +206,7 @@ chrome.runtime.onMessage.addListener((m, from, reply) => {
   if (m.type === 'site') { if (from.frameId !== 0 || !String(from.url).startsWith(SITE)) return; ready.then(() => reply(site(m.what, m.body))); return true; }
   ready.then(() => measured(m, from.tab.id, from.tab.url || from.url || ''));
 });
+chrome.tabs.onUpdated.addListener((id, x) => { if (x.url) ready.then(() => setTab(id, x.url)); });
 chrome.tabs.onRemoved.addListener((id) => ready.then(() => { delete tabs[id]; chrome.storage.session.set({ tabs }); }));
 chrome.action.onClicked.addListener(() => chrome.tabs.create({ url: SITE }));
 chrome.runtime.onInstalled.addListener((e) => { if (e.reason === 'install') chrome.tabs.create({ url: SITE }); });
