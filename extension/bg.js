@@ -290,6 +290,16 @@ async function probe(raw) {
   if (best) return best; const t = performance.now(), up = await answers(a.host);
   return { origin: (up ? 'http' : a.tries[0]) + '://' + a.host, host: a.host, kind: '', title: '', ms: up ? Math.round(performance.now() - t) : null, reachable: up, encrypted: false };
 }
+/* فحص خفيف: بيجرّب كل عنوان في الشبكة ويرجّع اللي بيرد على http/https. مفيش MAC ولا اسم */
+async function lanScan() {
+  const gw = (netOf().host || (await findRouter()) || '').split(':')[0];
+  if (!/^\d+\.\d+\.\d+\.\d+$/.test(gw)) return { devices: [], webOnly: true, noGateway: true };
+  const base = gw.split('.').slice(0, 3).join('.'), up = [];
+  const hit = (ip) => Promise.any(['http://' + ip + '/', 'https://' + ip + '/'].map((u) => fetch(u, { mode: 'no-cors', cache: 'no-store', credentials: 'omit', redirect: 'manual', signal: AbortSignal.timeout(1300) }))).then(() => up.push(ip), () => {});
+  const ips = Array.from({ length: 254 }, (_, i) => base + '.' + (i + 1));
+  for (let i = 0; i < ips.length; i += 32) await Promise.all(ips.slice(i, i + 32).map(hit));
+  return { devices: up.sort((a, c) => Number(a.split('.')[3]) - Number(c.split('.')[3])).map((ip) => ({ ip, mac: 'ip-' + ip, name: '', router: ip === gw, self: false, randomMac: false })), webOnly: true, gateway: gw };
+}
 const COMMON = ['192.168.1.1', '192.168.0.1', '192.168.100.1', '192.168.8.1', '192.168.2.1', '192.168.1.254', '10.0.0.1', '10.0.0.138'];
 async function findRouter() { const l = await Promise.all(COMMON.map(probe)), x = l.find((y) => y.reachable); return x ? x.host : null; }
 /* ---------- مراقبة النت: كل دقيقة، ومقفولة لحد ما تشغّلها ---------- */
@@ -327,6 +337,7 @@ function site(what, b) {
   } else if (what === 'router') return probe(b.address).then((x) => (x.error ? x : { data: x }));
   else if (what === 'net') return netSet(b).then((x) => ({ data: x }));
   else if (what === 'gateway') return findRouter().then((gateway) => ({ data: { gateway } }));
+  else if (what === 'scan') return lanScan().then((data) => ({ data }));
   else if (what === 'export') return { data: { days: data.days } };
   else if (what) return { error: 'NOT_FOUND' };
   return { data: report() };
