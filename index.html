@@ -72,7 +72,7 @@ svg.i{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .dial .pc{stroke:var(--ink);stroke-width:3}.cd{display:flex;justify-content:space-between;align-items:baseline;gap:12px}.cd b{font-size:17px}.tagp{display:inline-block;border-radius:99px;padding:1px 12px;font-weight:650}.tagp.g{background:var(--ok-soft);color:var(--ok)}.tagp.b{background:var(--amb-soft);color:var(--amb)}
 .yd{text-align:center;font-size:14px;color:var(--face-mut)}.yd b{color:var(--face-ink)}
 .was small,.tagp small{font-weight:400;font-size:.8em}
-.amb{color:var(--amb)}
+.amb{color:var(--amb)}.sw{display:flex;gap:12px;align-items:flex-start;padding:8px 0;cursor:pointer}.sw input{width:22px;height:22px;min-height:0;margin:3px 0 0;flex:none;accent-color:var(--blue)}#dlg h3{margin:18px 0 6px;font-size:16px}#dlg .head+h3{margin-top:0}.toast[popover]{border:0;margin:0;top:auto;right:auto;overflow:visible;height:auto}.lim bdi{justify-self:start}.lim li{flex-wrap:wrap;display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}.lim li>div{flex:1 1 calc(100% - 60px);min-width:0;display:grid;overflow-wrap:anywhere}.lim .btn{order:3;padding:6px 12px;min-height:44px}.lim{margin-bottom:12px}
 .meters{display:grid;grid-template-columns:repeat(auto-fill,minmax(212px,1fr));gap:10px;margin-bottom:16px}.mw{position:relative;display:grid}.mt{display:grid;gap:1px;text-align:start;align-content:center;background:var(--card);border:0;border-radius:14px;padding:10px 14px;min-height:84px;cursor:pointer;min-width:0}.mt:hover{box-shadow:inset 0 0 0 1.5px var(--line)}.mt .nm{font-size:13px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mw .mt{padding-inline-end:104px}.mt b{font-size:20px;line-height:1.3;white-space:nowrap}.mt b small{font-weight:400;font-size:.7em}.mt .st{font-size:12.5px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mt .st.g{color:var(--ok);font-weight:600}.mt .st.w{color:var(--amb);font-weight:600}
 .mt.add{display:flex;align-items:center;justify-content:center;gap:8px;background:var(--blue);color:var(--card);font-weight:650;font-size:16px}.mt.add:hover{background:var(--blue);box-shadow:inset 0 0 0 3px #ffffff59}.rs{position:absolute;inset-inline-end:10px;top:50%;transform:translateY(-50%);display:flex;align-items:center;gap:6px;min-height:44px;padding:4px 12px;border:0;border-radius:10px;background:var(--blue);color:var(--card);font-weight:650;font-size:14px;cursor:pointer}.rs:hover{box-shadow:inset 0 0 0 3px #ffffff59}.rs .i{width:17px;height:17px}
 .info{display:grid;margin:8px 0 14px}.info div{display:flex;justify-content:space-between;gap:16px;padding:8px 0;border-bottom:1px solid var(--line)}.info dt{color:var(--mut)}.info dd{font-weight:600;text-align:end;overflow-wrap:anywhere;min-width:0}#dlg .tb{margin-bottom:16px}#dlg .was{margin:0 0 12px;border:0}#dlg .was li{grid-template-columns:minmax(0,1fr) auto}
@@ -96,7 +96,7 @@ input{background:var(--bg);border:1.5px solid var(--line);border-radius:10px;min
 .dots li{padding:5px 0;padding-inline-start:18px;position:relative}.dots li::before{content:"";position:absolute;inset-inline-start:0;top:16px;width:7px;height:7px;border-radius:2px;background:var(--blue)}
 code{direction:ltr;unicode-bidi:isolate;background:var(--sunk);border-radius:6px;padding:2px 8px;font-size:14px;overflow-wrap:anywhere}
 summary{cursor:pointer;min-height:44px;font-weight:650;display:list-item;padding-top:8px}
-dialog{border:0;border-radius:18px;background:var(--card);color:var(--ink);padding:22px;width:min(94vw,440px)}dialog::backdrop{background:#04101dbb}
+dialog{max-height:min(92vh,760px);overflow:auto;border:0;border-radius:18px;background:var(--card);color:var(--ink);padding:22px;width:min(94vw,440px)}dialog::backdrop{background:#04101dbb}
 form{display:grid;gap:14px}label{font-weight:600;font-size:15px}label small{display:block;font-weight:400;color:var(--mut)}label input{margin-top:5px;direction:ltr}html[dir=rtl] label input{text-align:right}
 .toast{position:fixed;bottom:22px;left:50%;translate:-50% 0;background:var(--ink);color:var(--bg);padding:12px 20px;border-radius:10px;font-weight:600;visibility:hidden;width:max-content;max-width:92vw;z-index:9}.toast.on{visibility:visible}
 .empty{padding:26px 0;color:var(--mut);text-align:center}
@@ -106,7 +106,7 @@ form{display:grid;gap:14px}label{font-weight:600;font-size:15px}label small{disp
 </head>
 <body>
 <div class="wrap" id="root"></div>
-<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="toast" id="toast" popover="manual" role="status" aria-live="polite"></div>
 <dialog id="dlg" aria-labelledby="dt"></dialog>
 <noscript>الموقع محتاج JavaScript.</noscript>
 <script>
@@ -135,11 +135,12 @@ const DEMO = (() => {
 })();
 const WHY = {
   DOWN: ['الإضافة مابتردش. لو لسه محدّثها أو قافلها، اعمل تحديث للصفحة.', 'The extension is not answering. If you just updated or disabled it, reload this page.'],
+  BAD_LIMIT: ['راجع اسم الموقع والحد.', 'Check the site name and the limit.'],
   BAD_PLAN: ['راجع أرقام الباقة.', 'Check the plan numbers.'],
   SAVE_FAILED: ['الأرقام مش بتتحفظ في المتصفح. اتأكد إن فيه مساحة.', 'Numbers are not being saved. Check free space.'],
 };
 const why = (c) => { const m = WHY[c] || ['حصلت مشكلة. جرّب تاني.', 'Something went wrong. Try again.']; return T(m[0], m[1]); };
-let tt; function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 4000); }
+let tt; function toast(m) { const t = $('#toast'); t.textContent = m; if (t.showPopover) { if (t.matches(':popover-open')) t.hidePopover(); t.showPopover(); } t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => { t.classList.remove('on'); if (t.hidePopover && t.matches(':popover-open')) t.hidePopover(); }, 4000); }
 /* الكلام مع الإضافة: رسايل جوه الصفحة نفسها، ومفيش أي حاجة بتتبعت لسيرفر */
 const asks = new Map(); let askId = 0;
 function call(what, body) {
@@ -159,7 +160,7 @@ function take(u) {
   if (prev && v >= prev.v && t - prev.t > 500) { rate = (v - prev.v) / (t - prev.t) * 1000; pulse = [...pulse, rate].slice(-60); } prev = { t, v };
   U = u; err = ''; warnPlan();
 }
-async function load() { if (busy) return; busy = true; try { take(await call()); if (get('trip')) await loadEver(); await loadTimed(); } catch (e) { err = e.message; rate = null; } busy = false; paint(); }
+async function load() { if (busy) return; busy = true; try { take(await call()); if (hit && !load.hit) { load.hit = 1; if (U.over && U.over.includes(hit)) { paint(); ACT.opts(); toast(hit + ' ' + T('وصل للحد بتاع النهارده.', 'reached its limit for today.')); } } if (get('trip')) await loadEver(); await loadTimed(); } catch (e) { err = e.message; rate = null; } busy = false; paint(); }
 async function send(what, body) { try { take(await call(what, body)); paint(); return true; } catch (e) { toast(why(e.message)); return false; } }
 function warnPlan() {
   const p = U.plan; if (!p.gb) return; const x = p.used / (p.gb * GB) * 100, l = x >= 100 ? 100 : x >= 80 ? 80 : 0, k = p.start + ':' + p.gb + ':' + l; if (!l || get('warned') === k) return; put('warned', k);
@@ -414,12 +415,12 @@ function view() {
   return h`${top}${nav}
   ${!PROGRAM && h`<div class="demo"><span><b>${T('ده مثال.', 'This is a demo.')}</b> ${T('أرقامك إنت تظهر هنا لما تركّب إضافة المتصفح.', 'Your own numbers appear once you add the browser extension.')}</span><a class="btn" href="#get">${T('وريني أرقامي', 'Show my numbers')}</a></div>`}
   ${err && h`<div class="note" role="alert">${why(err)}</div>`}${u.saveError && h`<div class="note" role="alert">${why('SAVE_FAILED')}</div>`}
-  ${PROGRAM && PROGRAM.version !== '1.3.0' && h`<div class="demo"><span><b>${T('فيه تحديث للإضافة.', 'Extension update.')}</b> ${T('النسخة الجديدة بتحسب من وقت لوقت، وبتعدّ رفع الملفات.', 'The new version counts between two times, and counts file uploads.')}</span><a class="btn" href="addad-extension.zip" download="addad-extension.zip">${T('نزّل التحديث', 'Download')}</a></div>`}
+  ${PROGRAM && PROGRAM.version !== '1.4.0' && h`<div class="demo"><span><b>${T('فيه تحديث للإضافة.', 'Extension update.')}</b> ${T('النسخة الجديدة فيها حد لكل موقع، ووضع توفير، والرقم على الأيقونة.', 'The new version adds per-site limits, data saving and a live number on the icon.')}</span><a class="btn" href="addad-extension.zip" download="addad-extension.zip">${T('نزّل التحديث', 'Download')}</a></div>`}
   <main><div class="bar"><h1>${T('سحبت كام من النت؟', 'How much data did you use?')}</h1><div class="seg" role="group" aria-label="${T('المدة', 'Period')}">${Object.entries(RANGES).map(([k, l]) => h`<button id="r_${k}" data-a="range" data-v="${k}" aria-pressed="${String(k === range)}">${T(l[0], l[1])}</button>`)}</div></div>
   <div class="hero"><section class="face"><h2>${T('المتصفح ده', 'This browser')}: ${T(...RANGES[range])}</h2>${drums(r.total)}${range === 'today' && yesterday(u)}${live()}<dl class="facts"><div><dt>${T('تنزيل', 'Download')}</dt><dd>${size(r.down)}</dd></div><div><dt>${T('رفع', 'Upload')}</dt><dd>${size(r.up)}</dd></div><div><dt>${T('عدد المواقع', 'Sites')}</dt><dd><span class="n">${num(r.count)}</span></dd></div></dl></section>${planCard(u.plan)}</div>
   ${metersBar()}
   ${!on && h`<section class="card"><div class="head" style="margin:0"><h2>${T('العدّ واقف', 'Counting is paused')}</h2><button class="btn" id="tr" data-a="track" data-v="1">${T('شغّله', 'Resume')}</button></div></section>`}
-  <section class="card"><div class="head"><h2>${T('مين سحب أكتر؟', 'Who used the most?')}</h2>${on && PROGRAM && h`<div class="acts" style="align-items:center"><span class="pill ok">${T('العدّ شغّال', 'Counting on')}</span><button class="btn o" id="tr" data-a="track" data-v="">${T('وقّفه', 'Turn off')}</button></div>`}</div>
+  <section class="card"><div class="head"><h2>${T('مين سحب أكتر؟', 'Who used the most?')}</h2>${on && PROGRAM && h`<div class="acts" style="align-items:center"><button class="btn" id="op" data-a="opts">${T('حدود وتوفير', 'Limits and saving')}</button><span class="pill ok">${T('العدّ شغّال', 'Counting on')}</span><button class="btn o" id="tr" data-a="track" data-v="">${T('وقّفه', 'Turn off')}</button></div>`}</div>
   ${r.total > 0 ? h`${siteMap(r, other)}<div style="margin:18px 0 6px"><input type="search" id="q" value="${find}" placeholder="${T('دوّر على موقع', 'Find a site')}" aria-label="${T('دوّر على موقع', 'Find a site')}"></div><div id="rows">${siteRows(r, other)}</div>` : h`<p class="empty">${T('لسه مفيش استهلاك في المدة دي. افتح أي موقع وهيظهر هنا.', 'Nothing used in this period yet. Open any site and it appears here.')}</p>`}</section>
   ${breakdown(r)}
   ${appsCard()}
@@ -461,6 +462,16 @@ const ACT = {
     <div class="two" data-k="once"><label>${T('من', 'From')}<input type="datetime-local" name="from" required value="${t}"></label><label>${T('لـ', 'To')}<input type="datetime-local" name="to"></label><p class="mut sm">${T('سيب «لـ» فاضية لو عاوزه يفضل يعدّ. وينفع ميعاد فات: التسجيل بيفضل 35 يوم.', 'Leave To empty to keep counting. Past times work too: the log is kept for 35 days.')}</p></div>
     <div class="two" data-k="daily" hidden><label>${T('من', 'From')}<input type="time" name="a" required disabled value="09:00"></label><label>${T('لـ', 'To')}<input type="time" name="z" required disabled value="17:00"></label><p class="mut sm">${T('لو النهاية قبل البداية، هيكمّل لتاني يوم (زي 10 بالليل لـ 2 الصبح).', 'If To is earlier than From, it runs into the next day.')}</p></div><p class="amb sm" id="te" role="alert"></p><button class="btn">${T('ابدأ', 'Save')}</button></form>`); d.showModal();
   },
+  opts() {
+    if (!U.opts) return toast(T('حدّث الإضافة الأول.', 'Update the extension first.')); const o = U.opts, d = $('#dlg'), sw = (k, t, x) => h`<label class="sw"><input type="checkbox" data-o="${k}" ${o[k] ? { raw: 'checked' } : ''}><span>${t}<small>${x}</small></span></label>`;
+    d.innerHTML = flat(h`<div class="head"><h2 id="dt">${T('حدود وتوفير', 'Limits and saving')}</h2><button class="ib" data-a="close" aria-label="${T('قفل', 'Close')}">${svg(X)}</button></div>
+    <h3>${T('حد لموقع في اليوم', 'Daily limit for a site')}</h3>${Object.keys(o.limits).length > 0 && h`<ul class="lim">${Object.entries(o.limits).map(([s, l]) => { const u = U.today.sites.find((x) => x.site === s), n = u ? u.down + u.up : 0, over = U.over.includes(s); return h`<li><div><bdi><b>${s}</b></bdi><span class="mut sm">${size(n)} ${T('من', 'of')} ${size(l.mb * MB)}${over && l.block ? T('، مقفول لحد بكرة', ', blocked until tomorrow') : over ? T('، وصل للحد', ', limit reached') : l.block ? T('، ويتقفل', ', then blocks') : ''}</span></div>${over && l.block && h`<button class="btn o" data-a="limFree" data-v="${s}">${T('افتحه النهارده', 'Allow today')}</button>`}<button class="ib" data-a="limDel" data-v="${s}" aria-label="${T('شيل الحد', 'Remove limit')}">${svg(X)}</button></li>`; })}</ul>`}
+    <form id="lf"><div class="two"><label>${T('الموقع', 'Site')}<input name="site" list="ls" required placeholder="youtube.com" autocapitalize="off" spellcheck="false"></label><datalist id="ls">${U.month.sites.slice(0, 40).map((s) => h`<option value="${s.site}">`)}</datalist><label>${T('الحد (ميجا)', 'Limit (MB)')}<input type="number" name="mb" min="1" max="1000000" required placeholder="2000"></label></div><label class="sw"><input type="checkbox" name="block"><span>${T('اقفله لما يوصل للحد', 'Block it at the limit')}<small>${T('من غيرها هينبهك بس.', 'Otherwise it only warns you.')}</small></span></label><button class="btn">${T('ضيف الحد', 'Add limit')}</button></form>
+    <h3>${T('توفير في كل المواقع', 'Save on every site')}</h3>${sw('video', T('امنع الفيديو والصوت', 'Block video and audio'), T('يوتيوب وغيره مش هيشغّل. الميتنج مش بيتأثر.', 'YouTube and others will not play. Meetings are not affected.'))}${sw('images', T('امنع الصور', 'Block images'), T('الصفحات بتفتح كلام بس.', 'Pages open as text.'))}
+    <h3>${T('تنبيهات', 'Alerts')}</h3>${sw('spike', T('نبهني لو موقع سحب كتير في الخلفية', 'Warn me about big background use'), T('500 ميجا في 10 دقايق وإنت مش فاتحه قدامك.', '500 MB in 10 minutes while you are not looking at it.'))}${sw('badge', T('رقم النهارده على أيقونة الإضافة', 'Today’s number on the extension icon'), T('عشان تشوفه من غير ما تفتح الموقع.', 'See it without opening this site.'))}`); if (!d.open) d.showModal();
+  },
+  async setOpts(f) { const o = JSON.parse(JSON.stringify(U.opts)); for (const l of Object.values(o.limits)) delete l.free; f(o); const ok = await send('opts', o); if (ok) ACT.opts(); return ok; },
+  limDel(v) { ACT.setOpts((o) => { delete o.limits[v]; }); }, limFree(v) { ACT.setOpts((o) => { o.limits[v].free = true; }); },
   meter(v) {
     const t = v !== 'trip' && timedAll().find(([w]) => w.id === v), d = $('#dlg'); if (v !== 'trip' && !t) return;
     d.innerHTML = flat(h`<div class="head"><h2 id="dt">${t ? nameOf(t[0]) : T('من آخر تصفير', 'Since last reset')}</h2><button class="ib" data-a="close" aria-label="${T('قفل', 'Close')}">${svg(X)}</button></div>${t ? timedInfo(t) : tripInfo()}`); d.showModal();
@@ -470,6 +481,11 @@ const ACT = {
 };
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b) ACT[b.dataset.a](b.dataset.v); });
 document.addEventListener('input', (e) => { if (e.target.id === 'q') { find = e.target.value; const r = (PROGRAM ? U : DEMO)[range]; $('#rows').innerHTML = flat(siteRows(r, Math.max(0, r.total - r.measured))); } });
+document.addEventListener('change', (e) => { const k = e.target.dataset && e.target.dataset.o; if (k) ACT.setOpts((o) => { o[k] = e.target.checked; }); });
+document.addEventListener('submit', async (e) => {
+  if (e.target.id !== 'lf') return; e.preventDefault(); const d = new FormData(e.target), site = String(d.get('site')).trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/[/?#].*$/, '');
+  if (await ACT.setOpts((o) => { o.limits[site] = { mb: Number(d.get('mb')), block: d.get('block') === 'on', free: false }; })) toast(T('اتضاف الحد', 'Limit added'));
+});
 document.addEventListener('change', (e) => { if (e.target.name !== 'kind') return; document.querySelectorAll('#tf [data-k]').forEach((b) => { b.hidden = b.dataset.k !== e.target.value; b.querySelectorAll('input').forEach((i) => { i.disabled = b.hidden; }); }); });
 document.addEventListener('submit', async (e) => {
   if (e.target.id !== 'tf') return; e.preventDefault(); const d = new FormData(e.target), w = { id: Date.now().toString(36), kind: d.get('kind'), name: String(d.get('name') || '').trim() }; let bad = '';
@@ -480,6 +496,7 @@ document.addEventListener('submit', async (e) => {
 document.addEventListener('submit', async (e) => { e.preventDefault(); if (e.target.id !== 'pf') return; const d = new FormData(e.target); if (await send('plan', { gb: d.get('gb'), day: d.get('day'), before: d.get('before') || 0 })) { $('#dlg').close(); toast(T('اتحفظت', 'Saved')); if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } });
 let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(paint, 200); });
 addEventListener('hashchange', () => { const n = pageOf(); if (n === page) return; if (test) test.abort(); page = n; paint(true); scrollTo(0, 0); });
+const hit = new URLSearchParams(location.search).get('limit'); if (hit) history.replaceState(null, '', location.pathname + location.hash);
 function begin() { howEl = null; paint(); load(); let n = 0; clearInterval(timer); timer = setInterval(() => { if (!document.hidden || ++n % 20 === 0) load(); }, 3000); }
 document.addEventListener('visibilitychange', () => { if (PROGRAM && !document.hidden) { prev = null; load(); } });
 paint(); window.postMessage({ __addadAsk: 1, hello: 1 }, location.origin === 'null' ? '*' : location.origin);
