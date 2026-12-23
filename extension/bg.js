@@ -292,12 +292,13 @@ async function probe(raw) {
 }
 /* فحص خفيف: بيجرّب كل عنوان في الشبكة ويرجّع اللي بيرد على http/https. مفيش MAC ولا اسم */
 async function lanScan() {
-  const gw = (netOf().host || (await findRouter()) || '').split(':')[0];
+  const known = netOf().host, gw = (known || (await findRouter()) || '').split(':')[0];
+  if (!known && /^\d+\.\d+\.\d+\.\d+$/.test(gw)) { data.net = { ...netOf(), host: gw }; save(); }
   if (!/^\d+\.\d+\.\d+\.\d+$/.test(gw)) return { devices: [], webOnly: true, noGateway: true };
   const base = gw.split('.').slice(0, 3).join('.'), up = [];
   const hit = (ip) => Promise.any(['http://' + ip + '/', 'https://' + ip + '/'].map((u) => fetch(u, { mode: 'no-cors', cache: 'no-store', credentials: 'omit', redirect: 'manual', signal: AbortSignal.timeout(1100) }))).then(() => up.push(ip), () => {});
   const ips = Array.from({ length: 254 }, (_, i) => base + '.' + (i + 1));
-  for (let i = 0; i < ips.length; i += 40) await Promise.all(ips.slice(i, i + 32).map(hit));
+  for (let i = 0; i < ips.length; i += 40) await Promise.all(ips.slice(i, i + 40).map(hit));
   return { devices: up.sort((a, c) => Number(a.split('.')[3]) - Number(c.split('.')[3])).map((ip) => ({ ip, mac: 'ip-' + ip, name: '', router: ip === gw, self: false, randomMac: false })), webOnly: true, gateway: gw };
 }
 const COMMON = ['192.168.1.1', '192.168.0.1', '192.168.100.1', '192.168.8.1', '192.168.2.1', '192.168.1.254', '10.0.0.1', '10.0.0.138'];
