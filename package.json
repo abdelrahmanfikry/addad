@@ -1,0 +1,8 @@
+{
+  "name": "addad",
+  "version": "1.0.0",
+  "private": true,
+  "description": "عدّاد استهلاك النت لكل موقع",
+  "scripts": { "start": "node addad.js", "test": "node --test" },
+  "engines": { "node": ">=18.13" }
+}
