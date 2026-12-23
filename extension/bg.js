@@ -39,7 +39,31 @@ function cycleOf(now, day) {
 const isLocal = (ip) => /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|::1$|f[cd]|fe80)/i.test(ip || '');
 const blank = () => ({ v: 1, since: Date.now(), paused: false, plan: { gb: 0, day: 1, before: 0, beforeCycle: '' }, days: {} });
 let data = blank(), tabs = {}, saveError = '', dirty = false, timer = 0;
-const ready = Promise.all([chrome.storage.local.get('data'), chrome.storage.session.get('tabs')]).then(([a, b]) => { if (a.data && a.data.v === 1) data = a.data; if (b.tabs) tabs = b.tabs; })
+/* سجل بالدقيقة عشان «من وقت لوقت»: مفتاح لكل ساعة، وبيفضل 35 يوم */
+const hourOf = (t) => Math.floor(t / 36e5), KEEP = 35 * 24;
+let log = { h: hourOf(Date.now()), m: {} };
+function note(site, n) {
+  const t = Date.now(), hr = hourOf(t), m = Math.floor(t / 6e4) % 60;
+  if (hr !== log.h) { chrome.storage.local.set({ ['m:' + log.h]: log.m }).catch(() => {}); log = { h: hr, m: {} }; }
+  if (data.pruned !== dayKey(t)) { data.pruned = dayKey(t); chrome.storage.local.remove(Array.from({ length: 9000 }, (_, i) => 'm:' + (hr - KEEP - 1 - i))).catch(() => {}); }
+  const x = log.m[m] || (log.m[m] = {}); x[site] = (Object.hasOwn(x, site) ? x[site] : 0) + n;
+}
+/* كل مدة [من، لـ) بالدقيقة. اللي لسه ماخلصش بيتحسب لحد دلوقتي */
+async function between(list) {
+  const now = Date.now(), last = Math.floor(now / 6e4) + 1, first = (hourOf(now) - KEEP) * 60;
+  const wins = list.map(([a, z]) => [Math.max(first, Math.floor(a / 6e4)), Math.min(last, Math.floor(z / 6e4))]), hours = new Set();
+  for (const [a, z] of wins) for (let x = Math.floor(a / 60); x * 60 < z; x++) hours.add(x);
+  const got = await chrome.storage.local.get([...hours].map((x) => 'm:' + x)); got['m:' + log.h] = log.m;
+  return { since: Math.max(data.minutes, first * 6e4), list: wins.map(([a, z]) => {
+    const sites = {}; let sum = 0;
+    for (let x = Math.floor(a / 60); x * 60 < z; x++) for (const [m, v] of Object.entries(got['m:' + x] || {})) {
+      const at = x * 60 + Number(m); if (at < a || at >= z) continue;
+      for (const [n, b] of Object.entries(v)) { sum += b; sites[n] = (Object.hasOwn(sites, n) ? sites[n] : 0) + b; }
+    }
+    return { total: sum, sites: Object.entries(sites).sort((p, q) => q[1] - p[1]).slice(0, 5) };
+  }) };
+}
+const ready = Promise.all([chrome.storage.local.get(['data', 'm:' + log.h]), chrome.storage.session.get('tabs')]).then(([a, b]) => { if (a.data && a.data.v === 1) data = a.data; log.m = a['m:' + log.h] || {}; if (!data.minutes) { data.minutes = Date.now(); save(); } if (b.tabs) tabs = b.tabs; })
   .then(() => chrome.tabs.query({})).then((l) => { for (const t of l) if (!tabs[t.id]) setTab(t.id, t.url); });
 
 function save() {
@@ -49,7 +73,7 @@ function save() {
     const keys = Object.keys(data.days).sort(), old = dayKey(Date.now() - 62 * 864e5);
     for (const k of keys.slice(0, -400)) delete data.days[k];
     for (const k of keys) { const d = data.days[k]; if (d && k < old && Object.keys(d.sites).length) data.days[k] = { ...d, sites: {}, total: total(d) }; } // بعد شهرين الإجمالي بس
-    try { await chrome.storage.local.set({ data }); saveError = ''; } catch (e) { saveError = 'SAVE_FAILED'; }
+    try { await chrome.storage.local.set({ data, ['m:' + log.h]: log.m }); saveError = ''; } catch (e) { saveError = 'SAVE_FAILED'; }
   }, 1000);
 }
 const KINDS = ['video', 'image', 'call', 'download', 'page'];
@@ -59,7 +83,7 @@ function add(site, down, up, rough, kind) {
   const x = Object.hasOwn(d.sites, site) ? d.sites[site] : (d.sites[site] = [0, 0]);
   x[0] += Math.round(down); x[1] += Math.round(up); if (rough) d.rough = (d.rough || 0) + Math.round(down);
   const all = Math.round(down) + Math.round(up), h = new Date().getHours(), t = KINDS.includes(kind) ? kind : 'page';
-  d.kinds = d.kinds || {}; d.kinds[t] = (d.kinds[t] || 0) + all; d.hours = d.hours || {}; d.hours[h] = (d.hours[h] || 0) + all; save();
+  d.kinds = d.kinds || {}; d.kinds[t] = (d.kinds[t] || 0) + all; d.hours = d.hours || {}; d.hours[h] = (d.hours[h] || 0) + all; note(site, all); save();
 }
 
 /* ---------- الطلبات ---------- */
@@ -192,18 +216,22 @@ function report() {
 function site(what, b) {
   b = b && typeof b === 'object' ? b : {};
   if (what === 'track') { data.paused = b.on !== true; save(); }
-  else if (what === 'clear') { data = { ...blank(), paused: data.paused, plan: { ...data.plan, before: 0 } }; save(); }
+  else if (what === 'clear') { data = { ...blank(), minutes: Date.now(), paused: data.paused, plan: { ...data.plan, before: 0 } }; log.m = {}; save();
+    chrome.storage.local.get(null).then((a) => chrome.storage.local.remove(Object.keys(a).filter((k) => k.startsWith('m:') && k !== 'm:' + log.h))); }
   else if (what === 'plan') {
     const gb = Number(b.gb), day = Number(b.day), before = Number(b.before || 0);
     if (!(gb >= 0 && gb <= 1e5) || !Number.isInteger(day) || day < 1 || day > 31 || !(before >= 0 && before <= 1e5)) return { error: 'BAD_PLAN' };
     data.plan = { gb, day, before, beforeCycle: dayKey(cycleOf(Date.now(), day).start) }; save();
+  } else if (what === 'between') {
+    const l = b.list; if (!Array.isArray(l) || l.length > 80 || !l.every((w) => Array.isArray(w) && w.length === 2 && w.every((n) => Number.isFinite(n) && n >= 0 && n < 1e14))) return { error: 'BAD_TIME' };
+    return between(l).then((data) => ({ data }), () => ({ error: 'ERROR' }));
   } else if (what === 'export') return { data: { days: data.days } };
   else if (what) return { error: 'NOT_FOUND' };
   return { data: report() };
 }
 chrome.runtime.onMessage.addListener((m, from, reply) => {
   if (!m || from.id !== chrome.runtime.id || !from.tab) return;
-  if (m.type === 'site') { if (from.frameId !== 0 || !String(from.url).startsWith(SITE)) return; ready.then(() => reply(site(m.what, m.body))); return true; }
+  if (m.type === 'site') { if (from.frameId !== 0 || !String(from.url).startsWith(SITE)) return; ready.then(() => site(m.what, m.body)).then(reply); return true; }
   ready.then(() => measured(m, from.tab.id, from.tab.url || from.url || ''));
 });
 chrome.tabs.onUpdated.addListener((id, x) => { if (x.url) ready.then(() => setTab(id, x.url)); });
