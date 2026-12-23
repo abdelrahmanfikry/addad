@@ -2,16 +2,16 @@
   "manifest_version": 3,
   "name": "عدّاد: كل موقع سحب كام",
   "description": "بيعدّ كل موقع سحب كام من النت في المتصفح ده، والأرقام بتظهر في موقع عدّاد وبتفضل على جهازك.",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "minimum_chrome_version": "111",
   "permissions": ["webRequest", "storage", "unlimitedStorage", "downloads", "notifications", "alarms", "declarativeNetRequestWithHostAccess"],
   "host_permissions": ["http://*/*", "https://*/*"],
   "background": { "service_worker": "bg.js" },
-  "action": { "default_title": "افتح عدّاد" },
+  "action": { "default_title": "عدّاد", "default_popup": "popup.html" },
   "icons": { "16": "16.png", "48": "48.png", "128": "128.png" },
   "content_scripts": [
     { "matches": ["http://*/*", "https://*/*"], "js": ["measure.js"], "all_frames": true, "run_at": "document_start", "world": "MAIN" },
     { "matches": ["http://*/*", "https://*/*"], "js": ["relay.js"], "all_frames": true, "run_at": "document_start" },
-    { "matches": ["https://abdelrahmanfikry.github.io/addad/*"], "js": ["site.js"], "run_at": "document_start" }
+    { "matches": ["https://abdelrahmanfikry.github.io/addad/*", "https://abdelrahmanfikry.github.io/routerly/*"], "js": ["site.js"], "run_at": "document_start" }
   ]
 }

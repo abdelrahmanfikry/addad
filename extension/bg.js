@@ -1,7 +1,7 @@
 /* عدّاد: بيعدّ حجم اللي نزل واترفع لكل موقع. المحفوظ: اسم الموقع وعدد البايتات لكل يوم، على الجهاز بس.
  * الموقع = الصفحة اللي إنت فاتحها، مش السيرفر: فيديو من googlevideo.com جوه يوتيوب بيتحسب على youtube.com. */
 'use strict';
-const SITE = 'https://abdelrahmanfikry.github.io/addad/';
+const SITE = 'https://abdelrahmanfikry.github.io/addad/', SITES = [SITE, 'https://abdelrahmanfikry.github.io/routerly/'];
 /* سيرفرات التخزين بتتحسب على صاحبها: فيديو يوتيوب بييجي من googlevideo.com */
 const OWNERS = Object.entries({
   'youtube.com': 'googlevideo.com ytimg.com youtu.be youtube-nocookie.com ggpht.com youtubei.googleapis.com youtube.googleapis.com',
@@ -41,10 +41,10 @@ const blank = () => ({ v: 1, since: Date.now(), paused: false, plan: { gb: 0, da
 let data = blank(), tabs = {}, saveError = '', dirty = false, timer = 0;
 /* سجل بالدقيقة عشان «من وقت لوقت»: مفتاح لكل ساعة، وبيفضل 35 يوم */
 const hourOf = (t) => Math.floor(t / 36e5), KEEP = 35 * 24;
-let log = { h: hourOf(Date.now()), m: {} };
+let log = { h: hourOf(Date.now()), m: {} }, before = {};
 function note(site, n) {
   const t = Date.now(), hr = hourOf(t), m = Math.floor(t / 6e4) % 60;
-  if (hr !== log.h) { chrome.storage.local.set({ ['m:' + log.h]: log.m }).catch(() => {}); log = { h: hr, m: {} }; }
+  if (hr !== log.h) { chrome.storage.local.set({ ['m:' + log.h]: log.m }).catch(() => {}); before = hr === log.h + 1 ? log.m : {}; log = { h: hr, m: {} }; }
   if (data.pruned !== dayKey(t)) { data.pruned = dayKey(t); chrome.storage.local.remove(Array.from({ length: 9000 }, (_, i) => 'm:' + (hr - KEEP - 1 - i))).catch(() => {}); }
   const x = log.m[m] || (log.m[m] = {}); x[site] = (Object.hasOwn(x, site) ? x[site] : 0) + n; watch(site);
 }
@@ -73,30 +73,32 @@ function once(key, every) { const t = Date.now(); if (told[key] && t - told[key]
 const short = (b) => (b >= 2 ** 30 ? (b / 2 ** 30).toFixed(b < 10 * 2 ** 30 ? 1 : 0) + 'G' : Math.round(b / 2 ** 20) + 'M');
 const SPIKE = 500 * 2 ** 20;
 function watch(site) {
-  const o = optsOf(), l = o.limits[site], used = l ? todayOf(site) : 0, day = dayKey(Date.now());
+  const o = optsOf(), l0 = o.limits[site], l = l0 && l0.free !== dayKey(Date.now()) ? l0 : null, used = l ? todayOf(site) : 0, day = dayKey(Date.now());
   if (l && used >= l.mb * 2 ** 20) { if (once('full:' + day + site, 864e5)) { tell('عدّاد: ' + site, 'وصل للحد اللي حددته النهارده (' + short(l.mb * 2 ** 20) + ').' + (l.block ? ' اتقفل لحد بكرة.' : '')); rules(); } }
   else if (l && used >= l.mb * 2 ** 20 * .8 && once('near:' + day + site, 864e5)) tell('عدّاد: ' + site, 'استهلك 80% من الحد بتاع النهارده.');
   if (!o.spike) return;
-  const m = Math.floor(Date.now() / 6e4) % 60; let sum = 0; for (let i = Math.max(0, m - 9); i <= m; i++) sum += (log.m[i] && Object.hasOwn(log.m[i], site) ? log.m[i][site] : 0);
+  const m = Math.floor(Date.now() / 6e4) % 60; let sum = 0; for (let i = m - 9; i <= m; i++) { const x = i < 0 ? before[i + 60] : log.m[i]; sum += x && Object.hasOwn(x, site) ? x[site] : 0; }
   if (sum < SPIKE || told['spike:' + site] > Date.now() - 6 * 36e5) return;
   chrome.tabs.query({ active: true }).then((l2) => { if (!l2.some((t) => tabs[t.id] === site) && once('spike:' + site, 6 * 36e5)) tell('سحب كبير في الخلفية', site + ' سحب ' + short(sum) + ' في آخر 10 دقايق وإنت مش فاتحه قدامك.'); });
 }
 function badge() {
+  if (data.rulesDay !== dayKey(Date.now())) rules(); // يوم جديد أو الساعة اتعدّلت
   const d = data.days[dayKey(Date.now())], t = d ? total(d) : [0, 0], o = optsOf();
   chrome.action.setBadgeBackgroundColor({ color: '#0f5fae' }); if (chrome.action.setBadgeTextColor) chrome.action.setBadgeTextColor({ color: '#ffffff' });
   chrome.action.setBadgeText({ text: o.badge && !data.paused && t[0] + t[1] >= 2 ** 20 ? short(t[0] + t[1]) : '' });
 }
 const domainsOf = (site) => [site, ...OWNERS.filter(([, s]) => s === site).map(([d]) => d)];
 const VIDEO = ['googlevideo.com', 'nflxvideo.net', 'ttvnw.net', 'tiktokv.com', 'video.xx.fbcdn.net', 'video.twimg.com'];
+const HOME = new URL(SITE).hostname;
 let ruling = Promise.resolve();
 /* قواعد المنع بتتبني من الأول كل مرة من الإعدادات، فمفيش منع بيفضل ناسي */
 function rules() {
   ruling = ruling.then(async () => {
-    const o = optsOf(), add = []; let id = 1; const mine = ['abdelrahmanfikry.github.io'];
+    const o = optsOf(), add = []; let id = 1; const mine = [HOME]; data.rulesDay = dayKey(Date.now());
     for (const [site, l] of Object.entries(o.limits)) {
-      if (!l.block || !isOver(site)) continue; const on = domainsOf(site), keep = OWN.filter((x) => x !== site && siteOf(x) === site);
+      if (!l.block || site === HOME || !isOver(site)) continue; const on = domainsOf(site), keep = OWN.filter((x) => x !== site && siteOf(x) === site);
       const not = (k) => (keep.length ? { [k]: keep } : {});
-      add.push({ id: id++, priority: 3, action: { type: 'redirect', redirect: { url: SITE + '?limit=' + encodeURIComponent(site) } }, condition: { requestDomains: [site], ...not('excludedRequestDomains'), resourceTypes: ['main_frame'] } });
+      add.push({ id: id++, priority: 3, action: { type: 'redirect', redirect: { url: SITE + '?limit=' + encodeURIComponent(site) } }, condition: { requestDomains: on, ...not('excludedRequestDomains'), resourceTypes: ['main_frame'] } });
       add.push({ id: id++, priority: 3, action: { type: 'block' }, condition: { initiatorDomains: on, ...not('excludedInitiatorDomains'), excludedResourceTypes: ['main_frame'] } });
     }
     if (o.images) add.push({ id: id++, priority: 1, action: { type: 'block' }, condition: { excludedInitiatorDomains: mine, resourceTypes: ['image'] } });
@@ -110,12 +112,12 @@ chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'day') ready.then(() =
 function setOpts(b) {
   const o = optsOf(), n = { limits: {}, video: b.video === true, images: b.images === true, spike: b.spike === true, badge: b.badge === true }, l = Object.entries(b.limits && typeof b.limits === 'object' ? b.limits : {});
   if (l.length > 50) return false;
-  for (const [site, v] of l) { if (!/^[a-z0-9.-]{3,253}$/.test(site) || !site.includes('.') || !v || !(v.mb >= 1 && v.mb <= 1e6)) return false; n.limits[site] = { mb: Number(v.mb), block: v.block === true, free: v.free === true ? dayKey(Date.now()) : (o.limits[site] || {}).free || '' }; if (v.free === false) n.limits[site].free = ''; }
-  data.opts = n; for (const k of Object.keys(told)) if (/^(full|near):/.test(k)) delete told[k]; chrome.storage.session.set({ told }); save(); badge(); return true;
+  for (const [name, v] of l) { const site = pageSite(name); if (site === HOME || !/^[a-z0-9.-]{3,253}$/.test(site) || !site.includes('.') || !v || !(v.mb >= 1 && v.mb <= 1e6)) return false; n.limits[site] = { mb: Number(v.mb), block: v.block === true, free: v.free === true ? dayKey(Date.now()) : (o.limits[site] || {}).free || '' }; if (v.free === false) n.limits[site].free = ''; }
+  data.opts = n; for (const k of Object.keys(told)) { const m = /^(?:full|near):.{10}(.+)$/.exec(k); if (m && JSON.stringify(o.limits[m[1]]) !== JSON.stringify(n.limits[m[1]])) delete told[k]; } chrome.storage.session.set({ told }); save(); badge(); return true;
 }
-const ready = Promise.all([chrome.storage.local.get(['data', 'm:' + log.h]), chrome.storage.session.get(['tabs', 'told'])]).then(([a, b]) => { if (a.data && a.data.v === 1) data = a.data; log.m = a['m:' + log.h] || {}; if (!data.minutes) { data.minutes = Date.now(); save(); } if (b.tabs) tabs = b.tabs; if (b.told) told = b.told; })
+const ready = Promise.all([chrome.storage.local.get(['data', 'm:' + log.h, 'm:' + (log.h - 1)]), chrome.storage.session.get(['tabs', 'told'])]).then(([a, b]) => { if (a.data && a.data.v === 1) data = a.data; log.m = a['m:' + log.h] || {}; before = a['m:' + (log.h - 1)] || {}; if (!data.minutes) { data.minutes = Date.now(); save(); } if (b.tabs) tabs = b.tabs; if (b.told) told = b.told; })
   .then(() => chrome.tabs.query({})).then((l) => { for (const t of l) if (!tabs[t.id]) setTab(t.id, t.url); });
-ready.then(() => { badge(); chrome.alarms.get('day').then((a) => { if (!a) { midnight(); rules(); } }); });
+ready.then(() => { badge(); chrome.alarms.get('day').then((a) => { if (!a || a.scheduledTime > Date.now() + 25 * 36e5) midnight(); }); chrome.alarms.get('net').then((a) => { if (!a && netOf().on) netAlarm(); }); });
 
 function save() {
   dirty = true; if (timer) return;
@@ -231,7 +233,7 @@ function mediaAdd(m) { const b = m.part * (m.whole || 0) - m.got; if (b > 0 && m
 
 /* ---------- الرسايل ---------- */
 function measured(m, tab, page) {
-  if (m.type === 'live') { const ok = (n) => Number.isFinite(n) && n >= 0 && n < 2 ** 36; if (ok(m.down) && ok(m.up)) add(isPage(page) ? pageSite(hostOf(page)) : tabs[tab], m.down, m.up, false, m.call ? 'call' : 'page'); return; }
+  if (m.type === 'live') { const ok = (n) => Number.isFinite(n) && n >= 0 && n < 2 ** 30; if (ok(m.down) && ok(m.up)) add(isPage(page) ? pageSite(hostOf(page)) : tabs[tab], m.down, m.up, false, m.call ? 'call' : 'page'); return; }
   if (m.type === 'media') {
     if (!(m.part >= 0 && m.part <= 1)) return;
     const x = seen(keyOf(tab, m.url), 0, 0); x.part = Math.max(x.part, m.part); return mediaAdd(x);
@@ -264,11 +266,56 @@ function report() {
   const before = data.plan.beforeCycle === start ? data.plan.before : 0, month = range(start);
   return { since: data.since, today: range(dayKey(t)), week: range(dayKey(wk)), month, days, plan: { gb: data.plan.gb, day: data.plan.day, before, used: month.total + before * 2 ** 30, start, end: dayKey(cy.end), left }, track: { on: !data.paused, auto: true, error: '' }, home: false, computer: true, saveError, opts: optsOf(), over: Object.keys(optsOf().limits).filter(isOver) };
 }
+/* ---------- الراوتر: قراءة بس، وعناوين شبكة البيت بس ---------- */
+const KIND = [['zyxel', /zyxel|zycoo|VMG\d{4}/i], ['mikrotik', /mikrotik|routeros|webfig/i], ['openwrt', /openwrt|\bluci\b/i], ['tplink', /tp-?link|archer/i], ['huawei', /huawei|EchoLife|\bHG\d{3}/i], ['zte', /\bzte\b|ZXHN/i], ['asus', /asuswrt|\basus\b/i], ['dlink', /d-?link/i], ['netgear', /netgear/i], ['tenda', /tenda/i]];
+function privateHost(raw) {
+  const m = /^(?:(https?):\/\/)?(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?::(\d{1,5}))?\/?$/i.exec(String(raw || '').trim()); if (!m) return { error: 'BAD_ADDRESS' };
+  const p = m.slice(2, 6).map(Number); if (p.some((n) => n > 255) || Number(m[6] || 1) > 65535) return { error: 'BAD_ADDRESS' };
+  if (!(p[0] === 10 || (p[0] === 172 && p[1] >= 16 && p[1] <= 31) || (p[0] === 192 && p[1] === 168))) return { error: 'NOT_PRIVATE' };
+  return { host: p.join('.') + (m[6] ? ':' + m[6] : ''), tries: m[1] ? [m[1].toLowerCase()] : ['https', 'http'] };
+}
+/* ردّ = رقم أي حالة. شهادة الراوتر اللي ماتوافقش عليها في المتصفح بتبان كأنه مش بيرد */
+// أي ردّ من الراوتر كفاية، حتى لو تحويل لصفحة تانية. ومابنمشيش ورا التحويل
+const answers = (host) => Promise.any(['http', 'https'].map((x) => fetch(x + '://' + host + '/', { cache: 'no-store', credentials: 'omit', redirect: 'manual', signal: AbortSignal.timeout(4000) }))).then(() => true, () => false);
+async function probe(raw) {
+  const a = privateHost(raw); if (a.error) return a; let best = null;
+  for (const scheme of a.tries) {
+    const origin = scheme + '://' + a.host, t = performance.now();
+    try {
+      const q = await fetch(origin + '/', { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(4000) }), ms = Math.round(performance.now() - t), end = new URL(q.url);
+      if (end.hostname !== a.host.split(':')[0]) continue; const text = (await q.text()).slice(0, 2e5), title = ((/<title[^>]*>([^<]{0,120})/i.exec(text) || [])[1] || '').trim(), hit = KIND.find(([, re]) => re.test(title + ' ' + (q.headers.get('server') || '') + ' ' + text));
+      best = { origin: end.origin, host: a.host, kind: hit ? hit[0] : '', title, ms, reachable: true, encrypted: end.protocol === 'https:' }; break;
+    } catch (e) { /* الطريقة التانية */ }
+  }
+  if (best) return best; const t = performance.now(), up = await answers(a.host);
+  return { origin: (up ? 'http' : a.tries[0]) + '://' + a.host, host: a.host, kind: '', title: '', ms: up ? Math.round(performance.now() - t) : null, reachable: up, encrypted: false };
+}
+const COMMON = ['192.168.1.1', '192.168.0.1', '192.168.100.1', '192.168.8.1', '192.168.2.1', '192.168.1.254', '10.0.0.1', '10.0.0.138'];
+async function findRouter() { const l = await Promise.all(COMMON.map(probe)), x = l.find((y) => y.reachable); return x ? x.host : null; }
+/* ---------- مراقبة النت: كل دقيقة، ومقفولة لحد ما تشغّلها ---------- */
+const netOf = () => ({ on: false, host: '', since: 0, last: 0, fails: 0, first: 0, cur: null, list: [], ...data.net });
+const alive = (u) => fetch(u, { cache: 'no-store', credentials: 'omit', redirect: 'manual', signal: AbortSignal.timeout(5000) }).then((x) => x.status === 204, () => false);
+async function netTick(now = Date.now()) {
+  if (!netOf().on) return; const up = (await alive('http://cp.cloudflare.com/generate_204')) || (await alive('http://www.gstatic.com/generate_204')), lan = up || (netOf().host ? await answers(netOf().host) : null), n = netOf(); if (!n.on) return;
+  const shut = (to) => { n.list = [{ ...n.cur, to }, ...n.list].slice(0, 500); n.cur = null; };
+  if (now - n.last > 18e4) { if (n.cur) shut(n.last); n.fails = 0; } // الجهاز كان نايم: مانعدّش النوم انقطاع
+  if (up) { if (n.cur) { const from = n.cur.from; shut(now); tell('النت رجع', 'كان واقف ' + Math.max(1, Math.round((now - from) / 6e4)) + ' دقيقة.'); } n.fails = 0; }
+  else { n.fails++; if (n.fails === 1) n.first = now; if (n.fails >= 2 && !n.cur) n.cur = { from: n.first, kind: lan === null ? 'unknown' : lan ? 'line' : 'lan' }; }
+  n.last = now; data.net = n; save();
+}
+const netAlarm = () => (netOf().on ? chrome.alarms.create('net', { periodInMinutes: 1 }) : chrome.alarms.clear('net'));
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'net') return ready.then(() => netTick()); });
+async function netSet(b) {
+  const given = b.address ? privateHost(b.address).host || '' : '', found = b.on === true && !given && !netOf().host ? (await findRouter()) || '' : '', n = netOf(), host = given || n.host || found;
+  if (b.erase === true) Object.assign(n, { list: [], cur: null, since: Date.now() });
+  if (typeof b.on === 'boolean') { if (n.cur && !b.on) { n.list = [{ ...n.cur, to: n.last }, ...n.list]; n.cur = null; } if (b.on && !n.on) Object.assign(n, { since: n.since || Date.now(), last: 0, fails: 0 }); n.on = b.on; }
+  data.net = { ...n, host }; save(); await netAlarm(); if (b.on === true) await netTick(); return netOf();
+}
 function site(what, b) {
   b = b && typeof b === 'object' ? b : {};
   if (what === 'track') { data.paused = b.on !== true; save(); }
   else if (what === 'opts') { if (!setOpts(b)) return { error: 'BAD_LIMIT' }; return rules().then(() => ({ data: report() })); }
-  else if (what === 'clear') { data = { ...blank(), opts: data.opts, minutes: Date.now(), paused: data.paused, plan: { ...data.plan, before: 0 } }; log.m = {}; told = {}; chrome.storage.session.set({ told }); rules(); save();
+  else if (what === 'clear') { data = { ...blank(), opts: data.opts, net: data.net && { ...data.net, list: [], cur: null, since: Date.now() }, minutes: Date.now(), paused: data.paused, plan: { ...data.plan, before: 0 } }; log.m = {}; before = {}; told = {}; chrome.storage.session.set({ told }); rules(); save();
     chrome.storage.local.get(null).then((a) => chrome.storage.local.remove(Object.keys(a).filter((k) => k.startsWith('m:') && k !== 'm:' + log.h))); }
   else if (what === 'plan') {
     const gb = Number(b.gb), day = Number(b.day), before = Number(b.before || 0);
@@ -277,16 +324,20 @@ function site(what, b) {
   } else if (what === 'between') {
     const l = b.list; if (!Array.isArray(l) || l.length > 80 || !l.every((w) => Array.isArray(w) && w.length === 2 && w.every((n) => Number.isFinite(n) && n >= 0 && n < 1e14))) return { error: 'BAD_TIME' };
     return between(l).then((data) => ({ data }), () => ({ error: 'ERROR' }));
-  } else if (what === 'export') return { data: { days: data.days } };
+  } else if (what === 'router') return probe(b.address).then((x) => (x.error ? x : { data: x }));
+  else if (what === 'net') return netSet(b).then((x) => ({ data: x }));
+  else if (what === 'gateway') return findRouter().then((gateway) => ({ data: { gateway } }));
+  else if (what === 'export') return { data: { days: data.days } };
   else if (what) return { error: 'NOT_FOUND' };
   return { data: report() };
 }
 chrome.runtime.onMessage.addListener((m, from, reply) => {
-  if (!m || from.id !== chrome.runtime.id || !from.tab) return;
-  if (m.type === 'site') { if (from.frameId !== 0 || !String(from.url).startsWith(SITE)) return; ready.then(() => site(m.what, m.body)).then(reply); return true; }
-  ready.then(() => measured(m, from.tab.id, from.tab.url || from.url || ''));
+  if (!m || from.id !== chrome.runtime.id) return;
+  if (m.type === 'popup') { if (from.url !== chrome.runtime.getURL('popup.html') || !['', 'net'].includes(m.what)) return; ready.then(() => site(m.what, m.body)).then(reply); return true; }
+  if (!from.tab) return;
+  if (m.type === 'site') { if (from.frameId !== 0 || !SITES.some((x) => String(from.url).startsWith(x))) return; ready.then(() => site(m.what, m.body)).then(reply); return true; }
+  ready.then(() => measured(m, from.tab.id, (from.frameId && m.type === 'live' && !m.call && isPage(from.url) ? from.url : from.tab.url || from.url) || ''));
 });
 chrome.tabs.onUpdated.addListener((id, x) => { if (x.url) ready.then(() => setTab(id, x.url)); });
 chrome.tabs.onRemoved.addListener((id) => ready.then(() => { delete tabs[id]; chrome.storage.session.set({ tabs }); }));
-chrome.action.onClicked.addListener(() => chrome.tabs.create({ url: SITE }));
 chrome.runtime.onInstalled.addListener((e) => { if (e.reason === 'install') chrome.tabs.create({ url: SITE }); });
