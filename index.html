@@ -42,7 +42,7 @@ svg.i{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 /* وش العدّاد */
 .hero{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:16px;margin-bottom:16px}
 .face{background:var(--face);color:var(--face-ink);border-radius:22px;padding:18px 24px;display:flex;flex-direction:column;gap:10px;justify-content:space-between}
-.face .mut{color:var(--face-mut)}
+.face .mut{color:var(--face-mut)}.fh{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.fh small{display:block;font-size:14px;font-weight:500;color:var(--face-mut)}.stop{border:2px solid var(--red);background:var(--red-soft)}
 .drums{display:flex;direction:ltr;align-items:center;justify-content:center;gap:clamp(4px,.8vw,8px);padding:6px 0}
 .drum{width:clamp(42px,5vw,56px);height:clamp(62px,7vw,80px);overflow:hidden;border-radius:9px;background:#f5f8fb;color:#0d2340;font-size:clamp(40px,5vw,56px);font-weight:650;position:relative;font-variant-numeric:tabular-nums}
 .drum::after{content:"";position:absolute;inset:0;background:linear-gradient(#0d234066,#0d234000 22%,#0d234000 78%,#0d234066)}
@@ -80,7 +80,7 @@ svg.i{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}.two[hidden]{display:none}.two p{grid-column:1/-1}.two label{min-width:0}.pick{display:flex;gap:4px;background:var(--sunk);border-radius:12px;padding:4px}.pick label{flex:1;position:relative}.pick input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}.pick span{display:grid;place-items:center;min-height:44px;border-radius:9px}.pick input:checked+span{background:var(--ink);color:var(--bg)}.pick input:focus-visible+span{outline:3px solid var(--blue);outline-offset:2px}
 @media(max-width:480px){.meters{grid-template-columns:repeat(2,minmax(0,1fr))}.mw{grid-column:1/-1}}@media(max-width:480px){.two{grid-template-columns:1fr}}
 .was{margin-top:14px;border-top:1px solid var(--line)}.was li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto) 90px;gap:14px;font-size:14px;padding:8px 0;border-bottom:1px solid var(--line)}.was li:last-child{border:0;padding-bottom:0}.was b{text-align:end;white-space:nowrap}
-.dl{display:inline-flex;align-items:center;gap:6px;background:var(--blue);color:var(--on);border-radius:10px;padding:8px 12px;font-weight:650;font-size:14px;text-decoration:none;margin-inline-start:auto}.dl:hover{filter:brightness(1.08)}.dl .i{width:17px;height:17px}.top .pill+.dl{margin-inline-start:8px}@media(max-width:420px){.dl span{display:none}}
+.dl{display:inline-flex;align-items:center;gap:6px;background:var(--blue);color:var(--blue-ink);border-radius:10px;padding:8px 12px;font-weight:650;font-size:14px;text-decoration:none;margin-inline-start:auto}.dl:hover{filter:brightness(1.08)}.dl .i{width:17px;height:17px}.top .pill+.dl{margin-inline-start:8px}@media(max-width:420px){.dl span{display:none}}
 /* خريطة المواقع */
 .map{position:relative;height:330px}
 .tile{position:absolute;padding:2px}.tile>div{height:100%;border-radius:10px;transition:filter .15s;color:#fff;container-type:size;overflow:hidden}
@@ -126,7 +126,9 @@ const size = (b) => { const [n, u] = parts(b); return h`<span class="n">${num(n,
 const plain = (b) => flat(size(b)).replace(/<[^>]+>/g, '');
 const dn = (k) => new Date(k + 'T12:00:00').toLocaleDateString(LANG ? 'en-GB' : 'ar-EG-u-nu-latn', { day: 'numeric', month: 'short' });
 const svg = (p) => ({ raw: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + p + '</svg>' });
-const RANGES = { today: ['النهارده', 'Today'], week: ['7 أيام', '7 days'], month: ['الباقة الحالية', 'This cycle'] };
+const NEWEST = 7, atLeast = (n) => { const [a, b] = String(PROGRAM ? PROGRAM.version : '9.9').split('.').map(Number); return a > 1 || b >= n; };
+const CANRUN = () => { const m = /Chrom(?:e|ium)\/(\d+)/.exec(navigator.userAgent); return !!m && Number(m[1]) >= 111 && !/Android|Mobile/.test(navigator.userAgent); };
+const RANGES = { today: ['النهارده', 'Today'], week: ['7 أيام', '7 days'], month: ['الباقة الحالية', 'This cycle'], trip: ['من آخر تصفير', 'Since reset'] };
 let pulse = [], timer, U = null, err = '', range = 'today', all = false, find = '', rate = null, prev = null, busy = false;
 
 const DEMO = (() => {
@@ -153,7 +155,7 @@ function call(what, body) {
 }
 addEventListener('message', (e) => {
   const m = e.data; if (e.source !== window || !m || m.__addadExt !== 1) return;
-  if (m.hello) { if (!PROGRAM) { PROGRAM = { version: m.hello }; begin(); } return; }
+  if (m.hello) { if (!PROGRAM) { PROGRAM = { version: m.hello }; begin(); } else if (PROGRAM.version !== m.hello) { PROGRAM.version = m.hello; howEl = null; paint(); load(); } return; }
   const f = asks.get(m.id); if (f) f(m);
 });
 function take(u) {
@@ -183,8 +185,8 @@ function dial(x, part) {
   return h`<svg class="dial ${x >= 100 ? 'over' : x >= 80 ? 'warn' : ''}" viewBox="0 0 220 122" role="img" aria-label="${T('مستهلك ', 'Used ') + num(x) + '%'}"><path class="tr" d="M${at(0, 90)}A90 90 0 0 1 ${at(1, 90)}"/>${t > .005 && h`<path class="us" d="M${at(0, 90)}A90 90 0 0 1 ${at(t, 90)}"/>`}<path class="tk" d="${ticks}"/>${part !== undefined && h`<path class="pc" d="M${at(part, 80)}L${at(part, 101)}"><title>${T('المفروض تكون هنا النهارده', 'Where you should be today')}</title></path>`}<path class="nd" d="M110 108L${at(t, 78)}"/><circle cx="110" cy="108" r="7"/></svg>`;
 }
 function drums(b) {
-  const v = Math.round(b / GB * 100) / 100, s = v.toFixed(2).padStart(6, '0'); let lead = true;
-  return h`<div class="drums" role="img" aria-label="${plain(b)}">${[...s].map((c, i) => { if (c === '.') return h`<i class="dot"></i>`; const red = i > s.length - 3; if (c !== '0' || red || s[i + 1] === '.') lead = false; return h`<div class="drum ${red ? 'r' : lead ? 'z' : ''}"><div data-d="${c}">${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => h`<span>${d}</span>`)}</div></div>`; })}<span class="unit">${T('جيجا', 'GB')}</span></div>`;
+  const big = b >= GB * .9995, s = (big ? (b / GB).toFixed(2) : (b / MB).toFixed(1)).padStart(6, '0'), dot = s.indexOf('.'); let lead = true;
+  return h`<div class="drums" role="img" aria-label="${plain(b)}">${[...s].map((c, i) => { if (c === '.') return h`<i class="dot"></i>`; const red = i > dot; if (c !== '0' || red || s[i + 1] === '.') lead = false; return h`<div class="drum ${red ? 'r' : lead ? 'z' : ''}"><div data-d="${c}">${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => h`<span>${d}</span>`)}</div></div>`; })}<span class="unit">${big ? T('جيجا', 'GB') : T('ميجا', 'MB')}</span></div>`;
 }
 let shown = '';
 function spin() { const el = [...document.querySelectorAll('.drum>div')], now = el.map((e) => e.dataset.d).join(''), from = shown.padStart(now.length, '0').slice(-now.length); const at = (s) => el.forEach((e, i) => { e.style.transform = 'translateY(-' + s[i] * 10 + '%)'; }); if (from === now) { el.forEach((e) => { e.style.transition = 'none'; }); at(now); } else { at(from); if (el[0]) el[0].offsetWidth; at(now); } shown = now; }
@@ -241,14 +243,14 @@ function dayBars(u) {
   const val = (d) => Math.max(d.total, d.home || 0), m = Math.max(1, ...u.days.map(val)), n = u.days.length, used = u.days.filter((d) => val(d) > 0), avg = used.length ? used.reduce((a, d) => a + val(d), 0) / used.length : 0, top = u.days.findIndex((d) => val(d) === m);
   return h`${used.length > 1 && h`<p class="mut sm" style="margin:-8px 0 14px">${T('متوسط اليوم', 'Daily average')} <b>${size(avg)}</b> · ${T('أعلى يوم', 'Highest')} ${dn(u.days[top].d)} <b>${size(m)}</b></p>`}<div class="days" role="img" aria-label="${T('أعلى يوم: ', 'Highest day: ') + plain(m)}">${u.days.map((d, i) => h`<div class="day ${i === n - 1 ? 'now' : ''}" title="${dn(d.d) + ': ' + plain(val(d))}"><i style="height:${val(d) ? Math.max(2, val(d) / m * 100).toFixed(1) : 0}%"></i>${(i === 0 || i === n - 1) && h`<span>${i === n - 1 ? T('النهارده', 'Today') : dn(d.d)}</span>`}</div>`)}${used.length > 1 && h`<u style="bottom:calc(28px + (100% - 28px) * ${(avg / m).toFixed(3)})"></u>`}</div>`;
 }
-const UPTODATE = () => PROGRAM && (Number(PROGRAM.version.split('.')[1]) >= 6 || Number(PROGRAM.version.split('.')[0]) > 1);
+const UPTODATE = () => PROGRAM && atLeast(NEWEST);
 const getIt = () => h`<section class="card" id="get"><h2>${!PROGRAM ? T('اديله الإذن يعدّ', 'Let it count') : UPTODATE() ? T('تحديث الإضافة لو احتجت', 'Update the extension if needed') : T('حدّث الإضافة', 'Update the extension')}</h2>${PROGRAM && h`<p class="mut" style="margin:0 0 8px">${UPTODATE() ? T('إضافتك محدّثة (' , 'Your extension is up to date (') + PROGRAM.version + T('). لو ركّبتها على جهاز تاني، نزّلها من هنا.', '). To set it up on another device, download it here.') : T('عندك نسخة ', 'You have ') + PROGRAM.version + T('، نزّل الأحدث وبعدها اضغط ⟳ عليها في صفحة الإضافات.', '. Download the newest, then press ⟳ on the extensions page.')}</p>`}<p class="mut" style="margin:4px 0 8px">${T('المتصفح مابيسمحش لأي موقع يشوف باقي المواقع غير بإضافة إنت توافق عليها. بتتركّب مرة واحدة، من غير برنامج، وبتشتغل على Chrome وBrave وEdge على الكمبيوتر.', 'A browser only lets a site see other sites through an extension you approve. Set it up once, with no program, on Chrome, Brave or Edge for desktop.')}</p><ol class="steps"><li><div>${T('نزّل الإضافة وفكّ الضغط في مكان ثابت:', 'Download the extension and extract it somewhere permanent:')}<div style="margin-top:8px"><a class="btn" href="addad-extension.zip" download="addad-extension.zip">${T('نزّل الإضافة', 'Download the extension')}</a></div></div></li><li><div>${T('افتح ', 'Open ')}<code>chrome://extensions</code>${T(' وشغّل ', ' and turn on ')}<b>Developer mode</b>${T(' من فوق.', ' at the top.')}</div></li><li><div>${T('اضغط ', 'Press ')}<b>Load unpacked</b>${T(' واختار فولدر ', ' and choose the ')}<code>addad-extension</code>${T('. الموقع ده هيفتح بأرقامك.', ' folder. This site opens with your numbers.')}</div></li></ol><p class="mut sm" style="margin-top:8px">${T('المتصفح هيقولك إن الإضافة تقدر تقرا بيانات كل المواقع وتدير التنزيلات. دول اللي بيخلوها تقيس الحجم. بتحفظ اسم الموقع والحجم والنوع والساعة بس، على جهازك، ومابتبعتش حاجة لأي حد. ', 'Your browser will say the extension can read data on all sites and manage downloads. Both are needed to measure size. It stores only site names, sizes, types and hours, on your computer, and sends nothing. ')}<a href="https://github.com/abdelrahmanfikry/addad/tree/main/extension" target="_blank" rel="noopener">${T('شوف الكود', 'See the code')}</a></p></section>`;
 /* عدّاد بيتصفّر بالإيد. بنحفظ قراءة لحظة التصفير، والفرق عنها هو الرقم. التصفير مابيمسحش أي أرقام أصلية */
 let ever = null, everAt = 0;
 const read = (k) => { try { return JSON.parse(get(k) || 'null'); } catch (e) { return null; } };
 const localDay = (t) => new Date(t).toLocaleDateString('en-CA');
 const dayAll = (d) => { const a = Object.values(d.sites || {}).reduce((x, n) => x + n[0] + n[1], 0); return a + (d.total ? d.total[0] + d.total[1] : 0); };
-async function loadEver(now) { if (!now && Date.now() - everAt < 9000) return; everAt = Date.now(); try { ever = (await call('export')).days; } catch (e) { /* هنحاول المرة الجاية */ } }
+async function loadEver(now) { if (!now && Date.now() - everAt < (range === 'trip' ? 2500 : 9000)) return; everAt = Date.now(); try { ever = (await call('export')).days; } catch (e) { /* هنحاول المرة الجاية */ } }
 function sinceTrip(b) {
   if (!b || !ever) return null; let total = 0; const sites = {};
   for (const [k, d] of Object.entries(ever)) {
@@ -257,11 +259,24 @@ function sinceTrip(b) {
   }
   return { total, sites: Object.entries(sites).sort((a, c) => c[1] - a[1]) };
 }
+/* نفس شكل باقي المدد، عشان الرقم الكبير وقايمة المواقع يشتغلوا من آخر تصفير */
+function tripView() {
+  const b = read('trip'), none = { total: 0, down: 0, up: 0, measured: 0, count: 0, sites: [], kinds: {}, hours: [] }; if (!b || !ever) return none;
+  const sites = {};
+  for (const [k, d] of Object.entries(ever)) {
+    if (k < b.day) continue;
+    for (const [n, v] of Object.entries(d.sites || {})) { const o = k !== b.day ? [0, 0] : (b.split && b.split[n]) || [b.sites[n] || 0, 0], x = sites[n] || (sites[n] = [0, 0]); if (b.split || k !== b.day) { x[0] += Math.max(0, v[0] - o[0]); x[1] += Math.max(0, v[1] - o[1]); } else x[0] += Math.max(0, v[0] + v[1] - o[0]); }
+  }
+  const list = Object.entries(sites).map(([site, n]) => ({ site, down: n[0], up: n[1] })).filter((s) => s.down + s.up > 0).sort((a, c) => c.down + c.up - a.down - a.up), down = list.reduce((a, s) => a + s.down, 0), up = list.reduce((a, s) => a + s.up, 0);
+  return { ...none, total: down + up, down, up, measured: down + up, count: list.length, sites: list };
+}
+const viewOf = (u) => (range === 'trip' ? tripView() : u[range]);
 async function resetTrip() {
   await loadEver(true); if (!ever) { toast(why('DOWN')); return; }
   const old = read('trip'), was = sinceTrip(old), t = Date.now(), day = localDay(t), d = ever[day] || { sites: {} };
   if (was && was.total > 0) put('trips', JSON.stringify([{ from: old.t, to: t, total: was.total, top: was.sites[0] ? was.sites[0][0] : '' }, ...(read('trips') || [])].slice(0, 5)));
-  put('trip', JSON.stringify({ t, day, total: dayAll(d), sites: Object.fromEntries(Object.entries(d.sites || {}).map(([n, v]) => [n, v[0] + v[1]])) })); paint();
+  put('trip', JSON.stringify({ t, day, total: dayAll(d), sites: Object.fromEntries(Object.entries(d.sites || {}).map(([n, v]) => [n, v[0] + v[1]])), split: Object.fromEntries(Object.entries(d.sites || {}).map(([n, v]) => [n, [v[0], v[1]]])) }));
+  range = 'trip'; put('range', range); all = false; find = ''; paint(); scrollTo({ top: 0 }); toast(T('بدأنا من صفر. رقم النهارده محفوظ في تاب «النهارده».', 'Started from zero. Today’s number is still under Today.'));
 }
 const lasted = (m) => { m = Math.max(0, Math.floor(m / 60000)); const h = Math.floor(m / 60), d = Math.floor(h / 24); return d ? T(d + ' يوم و' + h % 24 + ' ساعة', d + 'd ' + h % 24 + 'h') : h ? T(h + ' ساعة و' + m % 60 + ' دقيقة', h + 'h ' + m % 60 + 'm') : T(m + ' دقيقة', m + ' min'); };
 const X = '<path d="M6 6l12 12M18 6L6 18"/>', top1 = (x) => (x && x.sites[0] ? h`<bdi>${x.sites[0][0]}</bdi> (${size(x.sites[0][1])})` : '–');
@@ -409,19 +424,19 @@ function speedView() {
 function view() {
   const u = PROGRAM ? U : DEMO, dark = getComputedStyle(document.documentElement).colorScheme === 'dark';
   const on = u && u.track.on && !u.track.error;
-  const top = h`<header class="top"><div class="brand" style="margin-inline-end:auto"><i aria-hidden="true"><b></b><b></b><b></b></i>${T('عدّاد', 'Addad')}</div>${PROGRAM && h`<span class="pill ${err ? 'warn' : 'ok'}">${err ? T('مش بيعدّ', 'Not counting') : T('بيعدّ', 'Counting')}</span>`}<a class="dl" href="addad-extension.zip" download="addad-extension.zip" title="${T('نزّل إضافة المتصفح', 'Download the browser extension')}">${svg('<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>')}<span>${T('الإضافة', 'Extension')}</span></a><button class="ib" id="th" data-a="theme" aria-label="${T('غيّر الألوان', 'Switch colours')}">${svg(dark ? '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>' : '<path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/>')}</button><button class="ib" id="lg" data-a="lang" lang="${T('en', 'ar')}">${T('EN', 'ع')}</button></header>`;
+  const top = h`<header class="top"><div class="brand" style="margin-inline-end:auto"><i aria-hidden="true"><b></b><b></b><b></b></i>${T('عدّاد', 'Addad')}</div>${PROGRAM && h`<span class="pill ${!u && !err ? '' : on && !err ? 'ok' : 'warn'}">${err ? T('مش بيعدّ', 'Not counting') : !u ? '…' : on ? T('بيعدّ', 'Counting') : T('العدّ واقف', 'Paused')}</span>`}<a class="dl" href="addad-extension.zip" download="addad-extension.zip" title="${T('نزّل إضافة المتصفح', 'Download the browser extension')}">${svg('<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>')}<span>${T('الإضافة', 'Extension')}${PROGRAM && h` <span class="n">${PROGRAM.version.replace(/\.0$/, '')}</span>`}</span></a><button class="ib" id="th" data-a="theme" aria-label="${T('غيّر الألوان', 'Switch colours')}">${svg(dark ? '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>' : '<path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/>')}</button><button class="ib" id="lg" data-a="lang" lang="${T('en', 'ar')}">${T('EN', 'ع')}</button></header>`;
   const nav = h`<nav class="nav" aria-label="${T('الصفحات', 'Pages')}"><a href="#usage" id="n_u" ${page === 'usage' ? { raw: 'aria-current="page"' } : ''}>${T('الاستهلاك', 'Usage')}</a><a href="#speed" id="n_s" ${page === 'speed' ? { raw: 'aria-current="page"' } : ''}>${T('سرعة النت', 'Speed')}</a></nav>`;
   if (page === 'speed') return h`${top}${nav}${speedView()}`;
   if (!u) return h`${top}${nav}<div class="card empty">${err ? why(err) : T('بيقرا العدّاد…', 'Reading the meter…')}</div>`;
-  const r = u[range], other = Math.max(0, r.total - r.measured);
+  const r = viewOf(u), other = Math.max(0, r.total - r.measured);
   return h`${top}${nav}
-  ${!PROGRAM && h`<div class="demo"><span><b>${T('ده مثال.', 'This is a demo.')}</b> ${T('أرقامك إنت تظهر هنا لما تركّب إضافة المتصفح.', 'Your own numbers appear once you add the browser extension.')}</span><a class="btn" href="#get">${T('وريني أرقامي', 'Show my numbers')}</a></div>`}
+  ${!PROGRAM && h`<div class="demo"><span><b>${T('دي أرقام مثال: الإضافة مش شغّالة في المتصفح ده.', 'Sample numbers: the extension is not running in this browser.')}</b> ${CANRUN() ? T('العدّ والتصفير والحد محتاجينها. لو ركّبتها، اتأكد إنها مفتوحة في صفحة الإضافات وحدّث الصفحة.', 'Counting, reset and limits need it. If you added it, check it is switched on and reload this page.') : T('الإضافة بتشتغل على كمبيوتر بمتصفح Chrome أو Brave أو Edge. الموبايل وفايرفوكس وسفاري لأ.', 'It runs on a computer with Chrome, Brave or Edge. Phones, Firefox and Safari are not supported.')}</span><a class="btn" href="#get">${T('وريني أرقامي', 'Show my numbers')}</a></div>`}
   ${err && h`<div class="note" role="alert">${why(err)}</div>`}${u.saveError && h`<div class="note" role="alert">${why('SAVE_FAILED')}</div>`}
-  ${PROGRAM && !(Number(PROGRAM.version.split('.')[1]) >= 4 || Number(PROGRAM.version.split('.')[0]) > 1) && h`<div class="demo"><span><b>${T('فيه تحديث للإضافة.', 'Extension update.')}</b> ${T('النسخة الجديدة فيها حد لكل موقع، ووضع توفير، والرقم على الأيقونة.', 'The new version adds per-site limits, data saving and a live number on the icon.')}</span><a class="btn" href="addad-extension.zip" download="addad-extension.zip">${T('نزّل التحديث', 'Download')}</a></div>`}
-  <main><div class="bar"><h1>${T('سحبت كام من النت؟', 'How much data did you use?')}</h1><div class="seg" role="group" aria-label="${T('المدة', 'Period')}">${Object.entries(RANGES).map(([k, l]) => h`<button id="r_${k}" data-a="range" data-v="${k}" aria-pressed="${String(k === range)}">${T(l[0], l[1])}</button>`)}</div></div>
-  <div class="hero"><section class="face"><h2>${T('المتصفح ده', 'This browser')}: ${T(...RANGES[range])}</h2>${drums(r.total)}${range === 'today' && yesterday(u)}${live()}<dl class="facts"><div><dt>${T('تنزيل', 'Download')}</dt><dd>${size(r.down)}</dd></div><div><dt>${T('رفع', 'Upload')}</dt><dd>${size(r.up)}</dd></div><div><dt>${T('عدد المواقع', 'Sites')}</dt><dd><span class="n">${num(r.count)}</span></dd></div></dl></section>${planCard(u.plan)}</div>
+  ${PROGRAM && !atLeast(NEWEST) && h`<div class="demo"><span><b>${T('إنت على نسخة ' + PROGRAM.version + '، والجديدة 1.' + NEWEST + '.', 'You have version ' + PROGRAM.version + '; the newest is 1.' + NEWEST + '.')}</b> ${T('النسخة الجديدة بتعدّ التابات اللي كانت مفتوحة قبل التحديث، وفيها تجربة للتنبيهات.', 'The new version also counts tabs that were open before an update, and can test alerts.')}</span><a class="btn" href="addad-extension.zip" download="addad-extension.zip">${T('نزّل التحديث', 'Download')}</a></div>`}
+  <main><div class="bar"><h1>${T('سحبت كام من النت؟', 'How much data did you use?')}</h1><div class="seg" role="group" aria-label="${T('المدة', 'Period')}">${Object.entries(RANGES).filter(([k]) => PROGRAM || k !== 'trip').map(([k, l]) => h`<button id="r_${k}" data-a="range" data-v="${k}" aria-pressed="${String(k === range)}">${T(l[0], l[1])}</button>`)}</div></div>
+  ${!on && h`<section class="card stop" role="alert"><div class="head" style="margin:0"><div><h2>${T('العدّ واقف', 'Counting is paused')}</h2><p class="sm">${T('أي استهلاك دلوقتي مش بيتسجّل.', 'Nothing you use now is being recorded.')}</p></div><button class="btn" id="tr" data-a="track" data-v="1">${T('شغّله', 'Resume')}</button></div></section>`}
+  <div class="hero"><section class="face"><div class="fh"><h2>${T('المتصفح ده', 'This browser')}: ${T(...RANGES[range])}${range === 'trip' && read('trip') && h`<small>${T('بدأ ', 'Started ')}${stamp(read('trip').t)}</small>`}</h2>${PROGRAM && h`<button class="btn ghost" id="zr" data-a="trip">${svg('<path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/>')}${T('صفّر', 'Reset')}</button>`}</div>${drums(r.total)}${range === 'today' && yesterday(u)}${live()}<dl class="facts"><div><dt>${T('تنزيل', 'Download')}</dt><dd>${size(r.down)}</dd></div><div><dt>${T('رفع', 'Upload')}</dt><dd>${size(r.up)}</dd></div><div><dt>${T('عدد المواقع', 'Sites')}</dt><dd><span class="n">${num(r.count)}</span></dd></div></dl></section>${planCard(u.plan)}</div>
   ${metersBar()}
-  ${!on && h`<section class="card"><div class="head" style="margin:0"><h2>${T('العدّ واقف', 'Counting is paused')}</h2><button class="btn" id="tr" data-a="track" data-v="1">${T('شغّله', 'Resume')}</button></div></section>`}
   <section class="card"><div class="head"><h2>${T('مين سحب أكتر؟', 'Who used the most?')}</h2>${on && PROGRAM && h`<div class="acts" style="align-items:center"><button class="btn" id="op" data-a="opts">${T('حدود وتوفير', 'Limits and saving')}</button><span class="pill ok">${T('العدّ شغّال', 'Counting on')}</span><button class="btn o" id="tr" data-a="track" data-v="">${T('وقّفه', 'Turn off')}</button></div>`}</div>
   ${r.total > 0 ? h`${siteMap(r, other)}<div style="margin:18px 0 6px"><input type="search" id="q" value="${find}" placeholder="${T('دوّر على موقع', 'Find a site')}" aria-label="${T('دوّر على موقع', 'Find a site')}"></div><div id="rows">${siteRows(r, other)}</div>` : h`<p class="empty">${T('لسه مفيش استهلاك في المدة دي. افتح أي موقع وهيظهر هنا.', 'Nothing used in this period yet. Open any site and it appears here.')}</p>`}</section>
   ${breakdown(r)}
@@ -440,14 +455,14 @@ function paint(force) {
   spin(); const el = id && document.getElementById(id); if (el) { el.focus({ preventScroll: true }); if (sel) el.setSelectionRange(...sel); }
 }
 const ACT = {
-  range(v) { range = v; all = false; paint(); }, all() { all = !all; paint(); },
+  range(v) { range = v; put('range', v); all = false; paint(); if (v === 'trip') loadEver(true).then(() => paint()); }, all() { all = !all; paint(); },
   theme() { const d = getComputedStyle(document.documentElement).colorScheme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = d; put('theme', d); paint(); },
   lang() { LANG = LANG ? 0 : 1; put('lang', LANG); paint(); }, close() { $('#dlg').close(); },
   plan() {
     if (!PROGRAM) return toast(T('ده مثال. ركّب الإضافة الأول.', 'This is a demo. Add the extension first.')); const p = U.plan, d = $('#dlg');
     d.innerHTML = flat(h`<div class="head"><h2 id="dt">${T('باقة النت', 'Internet plan')}</h2><button class="ib" data-a="close" aria-label="${T('قفل', 'Close')}">${svg('<path d="M6 6l12 12M18 6L6 18"/>')}</button></div><form id="pf"><label>${T('حجم الباقة (جيجا)', 'Plan size (GB)')}<input type="number" name="gb" min="0" max="100000" step="any" required value="${p.gb || ''}" placeholder="140"></label><label>${T('بتتجدد يوم كام في الشهر؟', 'Renews on which day?')}<input type="number" name="day" min="1" max="31" required value="${p.day}"></label><label>${T('استهلكت كام قبل العدّاد؟ (جيجا)', 'Used before counting (GB)')}<small>${T('من تطبيق شركة النت، للباقة دي بس.', 'From your provider’s app, this cycle only.')}</small><input type="number" name="before" min="0" max="100000" step="any" value="${p.before}"></label><button class="btn">${T('احفظ', 'Save')}</button></form>`); d.showModal();
   },
-  async track(v) { if (await send('track', { on: v === '1' }) && v) toast(T('العدّ اشتغل', 'Counting resumed')); },
+  async track(v) { if (!v && !confirm(T('لو وقّفته، أي استهلاك مش هيتسجّل لحد ما تشغّله تاني. توقّفه؟', 'Nothing will be recorded until you resume. Turn it off?'))) return; if (await send('track', { on: v === '1' }) && v) toast(T('العدّ اشتغل', 'Counting resumed')); },
   async csv() {
     try {
       const { days } = await call('export'), rows = [[T('اليوم', 'Day'), T('الموقع', 'Site'), T('تنزيل (ميجا)', 'Down (MB)'), T('رفع (ميجا)', 'Up (MB)')]], mb = (n) => (n / MB).toFixed(2);
@@ -471,9 +486,13 @@ const ACT = {
     <h3>${T('حد لموقع في اليوم', 'Daily limit for a site')}</h3>${Object.keys(o.limits).length > 0 && h`<ul class="lim">${Object.entries(o.limits).map(([s, l]) => { const u = U.today.sites.find((x) => x.site === s), n = u ? u.down + u.up : 0, over = U.over.includes(s); return h`<li><div><bdi><b>${s}</b></bdi><span class="mut sm">${size(n)} ${T('من', 'of')} ${size(l.mb * MB)}${over && l.block ? T('، مقفول لحد بكرة', ', blocked until tomorrow') : over ? T('، وصل للحد', ', limit reached') : l.block ? T('، ويتقفل', ', then blocks') : ''}</span></div>${over && l.block && h`<button class="btn o" data-a="limFree" data-v="${s}">${T('افتحه النهارده', 'Allow today')}</button>`}<button class="ib" data-a="limDel" data-v="${s}" aria-label="${T('شيل الحد', 'Remove limit')}">${svg(X)}</button></li>`; })}</ul>`}
     <form id="lf"><div class="two"><label>${T('الموقع', 'Site')}<input name="site" list="ls" required placeholder="youtube.com" autocapitalize="off" spellcheck="false"></label><datalist id="ls">${U.month.sites.slice(0, 40).map((s) => h`<option value="${s.site}">`)}</datalist><label>${T('الحد (ميجا)', 'Limit (MB)')}<input type="number" name="mb" min="1" max="1000000" required placeholder="2000"></label></div><label class="sw"><input type="checkbox" name="block"><span>${T('اقفله لما يوصل للحد', 'Block it at the limit')}<small>${T('من غيرها هينبهك بس.', 'Otherwise it only warns you.')}</small></span></label><button class="btn">${T('ضيف الحد', 'Add limit')}</button></form>
     <h3>${T('توفير في كل المواقع', 'Save on every site')}</h3>${sw('video', T('امنع الفيديو والصوت', 'Block video and audio'), T('يوتيوب وغيره مش هيشغّل. الميتنج مش بيتأثر.', 'YouTube and others will not play. Meetings are not affected.'))}${sw('images', T('امنع الصور', 'Block images'), T('الصفحات بتفتح كلام بس.', 'Pages open as text.'))}
-    <h3>${T('تنبيهات', 'Alerts')}</h3>${sw('spike', T('نبهني لو موقع سحب كتير في الخلفية', 'Warn me about big background use'), T('500 ميجا في 10 دقايق وإنت مش فاتحه قدامك.', '500 MB in 10 minutes while you are not looking at it.'))}${sw('badge', T('رقم النهارده على أيقونة الإضافة', 'Today’s number on the extension icon'), T('عشان تشوفه من غير ما تفتح الموقع.', 'See it without opening this site.'))}`); if (!d.open) d.showModal();
+    <h3>${T('تنبيهات', 'Alerts')}</h3>${sw('spike', T('نبهني لو موقع سحب كتير في الخلفية', 'Warn me about big background use'), T('500 ميجا في 10 دقايق وإنت مش فاتحه قدامك.', '500 MB in 10 minutes while you are not looking at it.'))}${sw('badge', T('رقم النهارده على أيقونة الإضافة', 'Today’s number on the extension icon'), T('عشان تشوفه من غير ما تفتح الموقع.', 'See it without opening this site.'))}<button class="btn o" id="nt" data-a="testAlert">${T('جرّب التنبيه', 'Test an alert')}</button>`); if (!d.open) d.showModal();
   },
   async setOpts(f) { const o = JSON.parse(JSON.stringify(U.opts)); for (const l of Object.values(o.limits)) delete l.free; f(o); const ok = await send('opts', o); if (ok) ACT.opts(); return ok; },
+  async testAlert() {
+    if (!atLeast(7)) return toast(T('حدّث الإضافة الأول.', 'Update the extension first.'));
+    try { const x = await call('testAlert', {}); toast(x.sent ? T('اتبعت. لو ماظهرش، افتح إشعارات ويندوز واسمح للمتصفح.', 'Sent. If you do not see it, allow your browser in Windows notifications.') : T('المتصفح مانع التنبيهات.', 'The browser is blocking alerts.')); } catch (e) { toast(why(e.message)); }
+  },
   limDel(v) { ACT.setOpts((o) => { delete o.limits[v]; }); }, limFree(v) { ACT.setOpts((o) => { o.limits[v].free = true; }); },
   meter(v) {
     const t = v !== 'trip' && timedAll().find(([w]) => w.id === v), d = $('#dlg'); if (v !== 'trip' && !t) return;
@@ -483,7 +502,7 @@ const ACT = {
   async clear() { if (confirm(T('هتتمسح كل الأرقام من على جهازك، ومفيش رجوع. تكمّل؟', 'This erases all numbers and cannot be undone. Continue?')) && await send('clear', {})) { put('trip', 'null'); put('trips', '[]'); put('wins', JSON.stringify(wins().filter((w) => !w.done))); timed = null; timedAt = 0; ever = null; everAt = 0; paint(); toast(T('اتمسحت', 'Erased')); } },
 };
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b) ACT[b.dataset.a](b.dataset.v); });
-document.addEventListener('input', (e) => { if (e.target.id === 'q') { find = e.target.value; const r = (PROGRAM ? U : DEMO)[range]; $('#rows').innerHTML = flat(siteRows(r, Math.max(0, r.total - r.measured))); } });
+document.addEventListener('input', (e) => { if (e.target.id === 'q') { find = e.target.value; const r = viewOf(PROGRAM ? U : DEMO); $('#rows').innerHTML = flat(siteRows(r, Math.max(0, r.total - r.measured))); } });
 document.addEventListener('change', (e) => { const k = e.target.dataset && e.target.dataset.o; if (k) ACT.setOpts((o) => { o[k] = e.target.checked; }); });
 document.addEventListener('submit', async (e) => {
   if (e.target.id !== 'lf') return; e.preventDefault(); const d = new FormData(e.target), site = String(d.get('site')).trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/[/?#].*$/, '');
@@ -500,7 +519,7 @@ document.addEventListener('submit', async (e) => { e.preventDefault(); if (e.tar
 let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(paint, 200); });
 addEventListener('hashchange', () => { const n = pageOf(); if (n === page) return; if (test) test.abort(); page = n; paint(true); scrollTo(0, 0); });
 const hit = new URLSearchParams(location.search).get('limit'); if (hit) history.replaceState(null, '', location.pathname + location.hash);
-function begin() { howEl = null; paint(); load(); let n = 0; clearInterval(timer); timer = setInterval(() => { if (!document.hidden || ++n % 20 === 0) load(); }, 3000); }
+function begin() { howEl = null; if (Object.hasOwn(RANGES, get('range') || '')) range = get('range'); paint(); load(); let n = 0; clearInterval(timer); timer = setInterval(() => { if (!document.hidden || ++n % 20 === 0) load(); }, 3000); }
 document.addEventListener('visibilitychange', () => { if (PROGRAM && !document.hidden) { prev = null; load(); } });
 paint(); window.postMessage({ __addadAsk: 1, hello: 1 }, location.origin === 'null' ? '*' : location.origin);
 </script>
