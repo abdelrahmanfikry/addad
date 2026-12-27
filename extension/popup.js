@@ -8,13 +8,14 @@ async function draw() {
   const root = document.getElementById('root');
   try {
     const u = await ask(''), n = await ask('net', {}), p = u.plan, left = p.gb ? p.gb * 2 ** 30 - p.used : 0, wk = n.list.filter((x) => x.to > Date.now() - 7 * 864e5).length + (n.cur ? 1 : 0);
-    root.replaceChildren(
+    root.replaceChildren(...[
       el('div', { className: 'c' }, el('div', { className: 't' }, el('b', { textContent: 'النهارده' }), el('span', { className: u.track.on ? 'g' : 'b', textContent: u.track.on ? 'بيعدّ' : 'واقف' })), el('div', { className: 'big', textContent: size(u.today.total) }),
         p.gb > 0 && el('div', { className: 'm', textContent: left >= 0 ? 'فاضل ' + size(left) + ' من الباقة' : 'زايد عن الباقة ' + size(-left) }),
         u.today.sites.length > 0 && el('ul', {}, ...u.today.sites.slice(0, 3).map((s) => el('li', {}, el('span', { textContent: s.site, dir: 'ltr' }), el('b', { textContent: size(s.down + s.up) }))))),
       el('div', { className: 'c' }, el('div', { className: 't' }, el('b', { textContent: 'خط النت' }), el('span', { className: n.cur ? 'b' : n.on ? 'g' : 'm', textContent: n.cur ? 'واقع دلوقتي' : n.on ? 'شغّال' : 'مش متراقب' })),
         el('div', { className: 't', style: 'align-items:center;margin-top:6px' }, el('span', { className: 'm', textContent: n.on || wk ? 'انقطاعات آخر 7 أيام: ' + wk : 'سجّل الانقطاعات أوتوماتيك' }), el('button', { className: n.on ? 'o' : '', id: 'net', textContent: n.on ? 'وقّف' : 'راقب', on: () => ask('net', { on: !n.on, address: n.host }).then(draw) }))),
-      el('div', { className: 'a' }, el('button', { id: 'open', textContent: 'افتح عدّاد', on: () => { chrome.tabs.create({ url: ADDAD }); close(); } }), el('button', { className: 'o', textContent: 'افتح Routerly', on: () => { chrome.tabs.create({ url: ROUTERLY }); close(); } })));
+      !u.track.on && el('div', { className: 'a' }, el('button', { id: 'go', textContent: 'العدّ واقف. شغّله', on: () => ask('track', { on: true }).then(draw) })),
+      el('div', { className: 'a' }, el('button', { id: 'open', textContent: 'افتح عدّاد', on: () => { chrome.tabs.create({ url: ADDAD }); close(); } }), el('button', { className: 'o', textContent: 'افتح Routerly', on: () => { chrome.tabs.create({ url: ROUTERLY }); close(); } }))].filter(Boolean));
   } catch (e) { root.replaceChildren(el('div', { className: 'c', textContent: 'الإضافة مابتردش. اضغط ⟳ عليها في صفحة الإضافات.' })); }
 }
 draw(); setInterval(draw, 4000);

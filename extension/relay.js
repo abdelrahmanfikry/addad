@@ -1,6 +1,7 @@
 /* بيوصّل القياسات من الصفحة للإضافة */
 (() => {
   'use strict';
+  if (globalThis.addadRelay) return; globalThis.addadRelay = true;
   const send = (m) => { try { chrome.runtime.sendMessage(m).catch(() => {}); } catch (e) { /* الإضافة اتحدّثت والصفحة قديمة */ } };
   addEventListener('message', (e) => {
     const d = e.data; if (e.source !== window || !d || typeof d !== 'object') return;

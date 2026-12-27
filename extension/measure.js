@@ -1,6 +1,7 @@
 /* بيقيس حجم الردود اللي السيرفر ماقالش حجمها، واللي وقفت في النص. عدد بايتات وعنوان بس، ومابيقراش المحتوى ولا بيغيّره. */
 (() => {
   'use strict';
+  if (/readers\.get\(this\)/.test(Function.prototype.toString.call(ReadableStreamDefaultReader.prototype.read))) return; // القياس موجود من قبل التحديث
   const sizes = new Map(); let timer = 0;
   const send = () => { timer = 0; if (!sizes.size) return; const list = [...sizes].slice(0, 200); sizes.clear(); window.postMessage({ __addad: 'sizes', list }, location.origin === 'null' ? '*' : location.origin); };
   const add = (url, n) => { if (!url || !(n > 0) || !/^https?:/.test(url)) return; sizes.set(url, (sizes.get(url) || 0) + n); if (!timer) timer = setTimeout(send, 1000); };

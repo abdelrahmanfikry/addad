@@ -69,13 +69,27 @@ let told = {}; // اللي اتنبّه عليه، عشان التنبيه ما�
 const todayOf = (site) => { const d = data.days[dayKey(Date.now())], n = d && Object.hasOwn(d.sites, site) ? d.sites[site] : [0, 0]; return n[0] + n[1]; };
 const isOver = (site) => { const l = optsOf().limits[site]; return !!l && l.free !== dayKey(Date.now()) && todayOf(site) >= l.mb * 2 ** 20; };
 function tell(title, message) { chrome.notifications.create({ type: 'basic', iconUrl: '128.png', title, message }).catch(() => {}); }
+/* رسالة جوه الصفحة نفسها، عشان توصل حتى لو إشعارات ويندوز مقفولة */
+async function banner(site, text) {
+  for (const t of await chrome.tabs.query({ active: true })) if (tabs[t.id] === site || isPage(t.url)) chrome.scripting.executeScript({ target: { tabId: t.id }, args: [text], func: (msg) => {
+    const old = document.getElementById('addad-note'); if (old) old.remove();
+    const d = document.createElement('div'); d.id = 'addad-note'; d.setAttribute('role', 'alert'); d.dir = 'rtl'; d.textContent = 'عدّاد: ' + msg;
+    d.style.cssText = 'all:initial;position:fixed;z-index:2147483647;top:16px;left:50%;transform:translateX(-50%);max-width:90vw;box-sizing:border-box;background:#0d2240;color:#fff;border:2px solid #d8232f;border-radius:12px;padding:14px 20px;font:600 17px/1.6 Segoe UI,Tahoma,sans-serif;direction:rtl;cursor:pointer';
+    d.onclick = () => d.remove(); (document.fullscreenElement && !/^(VIDEO|IFRAME)$/.test(document.fullscreenElement.tagName) ? document.fullscreenElement : document.documentElement).append(d); setTimeout(() => d.remove(), 12000);
+  } }).catch(() => {});
+}
+/* وصل للحد ومطلوب يتقفل: التابات المفتوحة منه بتتنقل لصفحة الحد على طول، فالفيديو الشغّال بيقف */
+async function shut() {
+  const o = optsOf();
+  for (const t of await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] })) { const x = pageSite(hostOf(t.url)), l = o.limits[x]; if (l && l.block && x !== HOME && isOver(x)) chrome.tabs.update(t.id, { url: SITE + '?limit=' + encodeURIComponent(x) }).catch(() => {}); }
+}
 function once(key, every) { const t = Date.now(); if (told[key] && t - told[key] < every) return false; told[key] = t; chrome.storage.session.set({ told }); return true; }
 const short = (b) => (b >= 2 ** 30 ? (b / 2 ** 30).toFixed(b < 10 * 2 ** 30 ? 1 : 0) + 'G' : Math.round(b / 2 ** 20) + 'M');
 const SPIKE = 500 * 2 ** 20;
 function watch(site) {
   const o = optsOf(), l0 = o.limits[site], l = l0 && l0.free !== dayKey(Date.now()) ? l0 : null, used = l ? todayOf(site) : 0, day = dayKey(Date.now());
-  if (l && used >= l.mb * 2 ** 20) { if (once('full:' + day + site, 864e5)) { tell('عدّاد: ' + site, 'وصل للحد اللي حددته النهارده (' + short(l.mb * 2 ** 20) + ').' + (l.block ? ' اتقفل لحد بكرة.' : '')); rules(); } }
-  else if (l && used >= l.mb * 2 ** 20 * .8 && once('near:' + day + site, 864e5)) tell('عدّاد: ' + site, 'استهلك 80% من الحد بتاع النهارده.');
+  if (l && used >= l.mb * 2 ** 20) { if (once('full:' + day + site, 864e5)) { tell('عدّاد: ' + site, 'وصل للحد اللي حددته النهارده (' + short(l.mb * 2 ** 20) + ').' + (l.block ? ' اتقفل لحد بكرة.' : '')); if (l.block) rules().then(shut); else banner(site, site + ' وصل للحد اللي حددته النهارده.'); } }
+  else if (l && used >= l.mb * 2 ** 20 * .8 && once('near:' + day + site, 864e5)) { tell('عدّاد: ' + site, 'استهلك 80% من الحد بتاع النهارده.'); banner(site, site + ' استهلك 80% من الحد بتاع النهارده.'); }
   if (!o.spike) return;
   const m = Math.floor(Date.now() / 6e4) % 60; let sum = 0; for (let i = m - 9; i <= m; i++) { const x = i < 0 ? before[i + 60] : log.m[i]; sum += x && Object.hasOwn(x, site) ? x[site] : 0; }
   if (sum < SPIKE || told['spike:' + site] > Date.now() - 6 * 36e5) return;
@@ -84,8 +98,8 @@ function watch(site) {
 function badge() {
   if (data.rulesDay !== dayKey(Date.now())) rules(); // يوم جديد أو الساعة اتعدّلت
   const d = data.days[dayKey(Date.now())], t = d ? total(d) : [0, 0], o = optsOf();
-  chrome.action.setBadgeBackgroundColor({ color: '#0f5fae' }); if (chrome.action.setBadgeTextColor) chrome.action.setBadgeTextColor({ color: '#ffffff' });
-  chrome.action.setBadgeText({ text: o.badge && !data.paused && t[0] + t[1] >= 2 ** 20 ? short(t[0] + t[1]) : '' });
+  chrome.action.setBadgeBackgroundColor({ color: data.paused ? '#c4242c' : '#0f5fae' }); if (chrome.action.setBadgeTextColor) chrome.action.setBadgeTextColor({ color: '#ffffff' });
+  chrome.action.setBadgeText({ text: data.paused ? 'واقف' : o.badge && t[0] + t[1] >= 2 ** 20 ? short(t[0] + t[1]) : '' });
 }
 const domainsOf = (site) => [site, ...OWNERS.filter(([, s]) => s === site).map(([d]) => d)];
 const VIDEO = ['googlevideo.com', 'nflxvideo.net', 'ttvnw.net', 'tiktokv.com', 'video.xx.fbcdn.net', 'video.twimg.com'];
@@ -187,11 +201,20 @@ function lengthOf(d) {
   if (d.method === 'HEAD' || d.statusCode === 304 || d.statusCode === 204) return 0;
   const n = header(d, 'content-length'); return n !== null && /^\d+$/.test(n) ? Number(n) : null;
 }
+/* بنعدّ الرد وهو نازل، مش لما يخلص: جزء الفيديو الواحد ممكن يبقى 25 ميجا، والحد لازم يحس بيه بدري */
+on(chrome.webRequest.onResponseStarted, (d) => {
+  const o = open.get(d.requestId); if (!o || d.fromCache || isLocal(d.ip) || d.type === 'media' || o.kind === 'download' || d.statusCode >= 300 || o.len === 0) return;
+  const key = keyOf(d.tabId, d.url), e = early.get(key), w = { site: o.site, kind: o.kind, enc: o.enc, max: o.len === null || o.len === undefined ? Infinity : o.len };
+  early.delete(key); o.live = w; waiting.set(key, w); trim(waiting, 3000); if (e) finish(w, e, key);
+}, ['responseHeaders']);
+function finish(w, e, key) { if (e.exact === undefined) return take(w, e.n); waiting.delete(key); exact(w, e.exact); }
+function exact(w, n) { const b = Math.min(n, w.max === undefined ? Infinity : w.max) - (w.got || 0); w.got = (w.got || 0) + Math.max(0, b); add(w.site, b, 0, false, w.kind); }
 on(chrome.webRequest.onCompleted, (d) => {
   const o = open.get(d.requestId) || { site: siteFor(d), up: 0 }; open.delete(d.requestId);
   if (d.fromCache || isLocal(d.ip)) return;
   const kind = o.kind || kindOf(d); add(o.site, 0, o.up || 0, false, kind);
   const len = lengthOf(d), key = keyOf(d.tabId, d.url);
+  if (o.live) { if (len !== null) { if (waiting.get(key) === o.live) waiting.delete(key); exact(o.live, len); } return; }
   if (len !== null) { early.delete(key); if (d.type === 'media') seen(key, o.whole || len, len); return add(o.site, len, 0, false, kind); }
   if (kind === 'download') return file(d.url, { site: o.site });
   settle(key, { site: o.site, kind, enc: header(d, 'content-encoding') });
@@ -202,6 +225,7 @@ on(chrome.webRequest.onErrorOccurred, (d) => {
   add(o.site, 0, o.up || 0, false, o.kind);
   const key = keyOf(d.tabId, d.url);
   if (o.kind === 'download') return file(d.url, { site: o.site });
+  if (o.live) return; // اللي نزل منه اتعدّ وهو نازل
   if (d.type === 'media') { const m = seen(key, o.whole || o.len || 0, 0); m.site = o.site; return mediaAdd(m); }
   settle(key, { site: o.site, kind: o.kind, enc: o.enc, max: o.len === null ? Infinity : o.len });
 });
@@ -241,7 +265,8 @@ function measured(m, tab, page) {
   for (const it of (Array.isArray(m.list) ? m.list : []).slice(0, 2000)) {
     const [url, n] = it; if (typeof url !== 'string' || !Number.isFinite(n) || n < 0 || n > 2 ** 40) continue;
     const key = keyOf(tab, url), w = waiting.get(key);
-    if (w && m.type === 'exact') { waiting.delete(key); add(w.site, Math.min(n, w.max === undefined ? Infinity : w.max) - (w.got || 0), 0, false, w.kind); continue; }
+    if (w && m.type === 'exact' && n === 0) continue; // طلب اتلغى: المتصفح بيقول صفر، واللي نزل بيتقاس من الصفحة
+    if (w && m.type === 'exact') { waiting.delete(key); exact(w, n); continue; }
     if (w) { take(w, n); continue; }
     const e = early.get(key) || { n: 0 }; if (m.type === 'exact') e.exact = n; else e.n += n;
     early.delete(key); early.set(key, e); trim(early, 3000);
@@ -324,8 +349,8 @@ async function netSet(b) {
 }
 function site(what, b) {
   b = b && typeof b === 'object' ? b : {};
-  if (what === 'track') { data.paused = b.on !== true; save(); }
-  else if (what === 'opts') { if (!setOpts(b)) return { error: 'BAD_LIMIT' }; return rules().then(() => ({ data: report() })); }
+  if (what === 'track') { data.paused = b.on !== true; badge(); save(); }
+  else if (what === 'opts') { if (!setOpts(b)) return { error: 'BAD_LIMIT' }; return rules().then(shut).then(() => ({ data: report() })); }
   else if (what === 'clear') { data = { ...blank(), opts: data.opts, net: data.net && { ...data.net, list: [], cur: null, since: Date.now() }, minutes: Date.now(), paused: data.paused, plan: { ...data.plan, before: 0 } }; log.m = {}; before = {}; told = {}; chrome.storage.session.set({ told }); rules(); save();
     chrome.storage.local.get(null).then((a) => chrome.storage.local.remove(Object.keys(a).filter((k) => k.startsWith('m:') && k !== 'm:' + log.h))); }
   else if (what === 'plan') {
@@ -339,17 +364,27 @@ function site(what, b) {
   else if (what === 'net') return netSet(b).then((x) => ({ data: x }));
   else if (what === 'gateway') return findRouter().then((gateway) => ({ data: { gateway } }));
   else if (what === 'scan') return lanScan().then((data) => ({ data }));
+  else if (what === 'testAlert') return chrome.notifications.create({ type: 'basic', iconUrl: '128.png', title: 'عدّاد', message: 'التنبيهات شغّالة.' }).then(() => chrome.notifications.getPermissionLevel()).then((l) => ({ data: { sent: l === 'granted' } }), () => ({ data: { sent: false } }));
   else if (what === 'export') return { data: { days: data.days } };
   else if (what) return { error: 'NOT_FOUND' };
   return { data: report() };
 }
 chrome.runtime.onMessage.addListener((m, from, reply) => {
   if (!m || from.id !== chrome.runtime.id) return;
-  if (m.type === 'popup') { if (from.url !== chrome.runtime.getURL('popup.html') || !['', 'net'].includes(m.what)) return; ready.then(() => site(m.what, m.body)).then(reply); return true; }
+  if (m.type === 'popup') { if (from.url !== chrome.runtime.getURL('popup.html') || !['', 'net', 'track'].includes(m.what)) return; ready.then(() => site(m.what, m.body)).then(reply); return true; }
   if (!from.tab) return;
   if (m.type === 'site') { if (from.frameId !== 0 || !SITES.some((x) => String(from.url).startsWith(x))) return; ready.then(() => site(m.what, m.body)).then(reply); return true; }
   ready.then(() => measured(m, from.tab.id, (from.frameId && m.type === 'live' && !m.call && isPage(from.url) ? from.url : from.tab.url || from.url) || ''));
 });
 chrome.tabs.onUpdated.addListener((id, x) => { if (x.url) ready.then(() => setTab(id, x.url)); });
 chrome.tabs.onRemoved.addListener((id) => ready.then(() => { delete tabs[id]; chrome.storage.session.set({ tabs }); }));
-chrome.runtime.onInstalled.addListener((e) => { if (e.reason === 'install') chrome.tabs.create({ url: SITE }); });
+/* التابات اللي كانت مفتوحة قبل التسطيب أو التحديث: المتصفح مابيحطش فيها القياس لوحده، فالفيديو فيها ماكانش بيتحسب */
+async function rejoin() {
+  for (const t of await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] })) {
+    const target = { tabId: t.id, allFrames: true };
+    chrome.scripting.executeScript({ target, files: ['relay.js'], injectImmediately: true }).catch(() => {});
+    chrome.scripting.executeScript({ target, files: ['measure.js'], world: 'MAIN', injectImmediately: true }).catch(() => {});
+    if (SITES.some((x) => String(t.url).startsWith(x))) chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['site.js'] }).catch(() => {});
+  }
+}
+chrome.runtime.onInstalled.addListener((e) => { if (e.reason === 'install' || e.reason === 'update') rejoin(); if (e.reason === 'install') chrome.tabs.create({ url: SITE }); });

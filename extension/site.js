@@ -1,6 +1,7 @@
 /* الموقع العام يسأل، والإضافة ترد. بيشتغل على صفحة عدّاد بس */
 (() => {
   'use strict';
+  if (globalThis.addadSite) return; globalThis.addadSite = true;
   const reply = (m) => window.postMessage({ __addadExt: 1, ...m }, location.origin);
   const hello = () => reply({ hello: chrome.runtime.getManifest().version });
   addEventListener('message', async (e) => {
