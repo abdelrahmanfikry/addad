@@ -64,7 +64,7 @@ async function between(list) {
   }) };
 }
 /* ---------- حدود المواقع والتوفير والتنبيهات ---------- */
-const optsOf = () => ({ limits: {}, video: false, images: false, spike: true, badge: true, quality: '', ...data.opts });
+const optsOf = () => ({ limits: {}, video: false, images: false, spike: true, badge: true, quality: '', dayMb: 0, ...data.opts });
 let told = {}; // اللي اتنبّه عليه، عشان التنبيه مايتكررش
 const todayOf = (site) => { const d = data.days[dayKey(Date.now())], n = d && Object.hasOwn(d.sites, site) ? d.sites[site] : [0, 0]; return n[0] + n[1]; };
 const isOver = (site) => { const l = optsOf().limits[site]; return !!l && l.free !== dayKey(Date.now()) && todayOf(site) >= l.mb * 2 ** 20; };
@@ -90,6 +90,10 @@ function watch(site) {
   const o = optsOf(), l0 = o.limits[site], l = l0 && l0.free !== dayKey(Date.now()) ? l0 : null, used = l ? todayOf(site) : 0, day = dayKey(Date.now());
   if (l && used >= l.mb * 2 ** 20) { if (once('full:' + day + site, 864e5)) { tell('عدّاد: ' + site, 'وصل للحد اللي حددته النهارده (' + short(l.mb * 2 ** 20) + ').' + (l.block ? ' اتقفل لحد بكرة.' : '')); if (l.block) rules().then(shut); else banner(site, site + ' وصل للحد اللي حددته النهارده.'); } }
   else if (l && used >= l.mb * 2 ** 20 * .8 && once('near:' + day + site, 864e5)) { tell('عدّاد: ' + site, 'استهلك 80% من الحد بتاع النهارده.'); banner(site, site + ' استهلك 80% من الحد بتاع النهارده.'); }
+  if (o.dayMb) { // حد لليوم كله: تنبيه بس، مابيقفلش النت
+    const d = data.days[day], t = d ? total(d) : [0, 0], all = t[0] + t[1], cap = o.dayMb * 2 ** 20, step = all >= cap ? 100 : all >= cap * .8 ? 80 : 0;
+    if (step && once('day' + step + ':' + day, 864e5)) { const m = step === 100 ? 'وصلت لحد اليوم كله (' + short(cap) + ').' : 'استهلكت 80% من حد اليوم كله (' + short(cap) + ').'; tell('عدّاد', m); banner('', m); }
+  }
   if (!o.spike) return;
   const m = Math.floor(Date.now() / 6e4) % 60; let sum = 0; for (let i = m - 9; i <= m; i++) { const x = i < 0 ? before[i + 60] : log.m[i]; sum += x && Object.hasOwn(x, site) ? x[site] : 0; }
   if (sum < SPIKE || told['spike:' + site] > Date.now() - 6 * 36e5) return;
@@ -141,8 +145,9 @@ const capTab = (t) => chrome.scripting.executeScript({ target: { tabId: t.id }, 
 const capAll = () => chrome.tabs.query({ url: '*://*.youtube.com/*' }).then((l) => l.forEach(capTab));
 chrome.tabs.onUpdated.addListener((id, x, t) => { if (x.status && isYouTube(t.url)) ready.then(() => { if (optsOf().quality) capTab(t); }); });
 function setOpts(b) {
-  const o = optsOf(), n = { limits: {}, video: b.video === true, images: b.images === true, spike: b.spike === true, badge: b.badge === true, quality: QUALITY.includes(b.quality) ? b.quality : '' }, l = Object.entries(b.limits && typeof b.limits === 'object' ? b.limits : {});
-  if (l.length > 50) return false;
+  const o = optsOf(), n = { limits: {}, video: b.video === true, images: b.images === true, spike: b.spike === true, badge: b.badge === true, quality: QUALITY.includes(b.quality) ? b.quality : '', dayMb: b.dayMb === undefined ? o.dayMb : Number(b.dayMb) }, l = Object.entries(b.limits && typeof b.limits === 'object' ? b.limits : {});
+  if (l.length > 50 || !(n.dayMb >= 0 && n.dayMb <= 1e6)) return false;
+  if (n.dayMb !== o.dayMb) for (const k of Object.keys(told)) if (/^day\d+:/.test(k)) delete told[k];
   for (const [name, v] of l) { const site = pageSite(name); if (site === HOME || !/^[a-z0-9.-]{3,253}$/.test(site) || !site.includes('.') || !v || !(v.mb >= 1 && v.mb <= 1e6)) return false; n.limits[site] = { mb: Number(v.mb), block: v.block === true, free: v.free === true ? dayKey(Date.now()) : (o.limits[site] || {}).free || '' }; if (v.free === false) n.limits[site].free = ''; }
   data.opts = n; for (const k of Object.keys(told)) { const m = /^(?:full|near):.{10}(.+)$/.exec(k); if (m && JSON.stringify(o.limits[m[1]]) !== JSON.stringify(n.limits[m[1]])) delete told[k]; } chrome.storage.session.set({ told }); save(); badge(); return true;
 }
@@ -392,6 +397,12 @@ function site(what, b) {
   if (what === 'track') { data.paused = b.on !== true; badge(); save(); }
   else if (what === 'opts') { if (!setOpts(b)) return { error: 'BAD_LIMIT' }; capAll(); return rules().then(shut).then(() => ({ data: report() })); }
   else if (what === 'reset') reset(b);
+  else if (what === 'one') { // الموقع المفتوح قدامك، لنافذة الأيقونة
+    const s = isPage(b.url) ? pageSite(hostOf(b.url)) : ''; return { data: s && s !== HOME && s.includes('.') ? { site: s, used: todayOf(s), limit: optsOf().limits[s] || null } : { site: '' } };
+  } else if (what === 'limit') {
+    const o = optsOf(), limits = { ...o.limits }, s = pageSite(String(b.site || '')); if (Number(b.mb) > 0) limits[s] = { mb: Number(b.mb), block: limits[s] ? limits[s].block : true, free: false }; else delete limits[s];
+    if (!setOpts({ ...o, limits })) return { error: 'BAD_LIMIT' }; return rules().then(shut).then(() => ({ data: report() }));
+  } else if (what === 'reload') { save(); setTimeout(() => chrome.runtime.reload(), 1500); return { data: { ok: true } }; }
   else if (what === 'quality') { if (!QUALITY.includes(b.q)) return { error: 'BAD_LIMIT' }; data.opts = { ...optsOf(), quality: b.q }; save(); capAll(); }
   else if (what === 'clear') { data = { ...blank(), opts: data.opts, net: data.net && { ...data.net, list: [], cur: null, since: Date.now() }, minutes: Date.now(), paused: data.paused, plan: { ...data.plan, before: 0 } }; log.m = {}; before = {}; told = {}; chrome.storage.session.set({ told }); rules(); save();
     chrome.storage.local.get(null).then((a) => chrome.storage.local.remove(Object.keys(a).filter((k) => k.startsWith('m:') && k !== 'm:' + log.h))); }
@@ -413,7 +424,7 @@ function site(what, b) {
 }
 chrome.runtime.onMessage.addListener((m, from, reply) => {
   if (!m || from.id !== chrome.runtime.id) return;
-  if (m.type === 'popup') { if (from.url !== chrome.runtime.getURL('popup.html') || !['', 'net', 'track', 'reset', 'quality'].includes(m.what)) return; ready.then(() => site(m.what, m.body)).then(reply); return true; }
+  if (m.type === 'popup') { if (from.url !== chrome.runtime.getURL('popup.html') || !['', 'net', 'track', 'reset', 'quality', 'one', 'limit'].includes(m.what)) return; ready.then(() => site(m.what, m.body)).then(reply); return true; }
   if (!from.tab) return;
   if (m.type === 'site') { if (from.frameId !== 0 || !SITES.some((x) => String(from.url).startsWith(x))) return; ready.then(() => site(m.what, m.body)).then(reply); return true; }
   ready.then(() => measured(m, from.tab.id, (from.frameId && m.type === 'live' && !m.call && isPage(from.url) ? from.url : from.tab.url || from.url) || ''));
