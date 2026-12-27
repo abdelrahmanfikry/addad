@@ -7,15 +7,18 @@ function el(tag, o = {}, ...kids) { const e = document.createElement(tag); for (
 async function draw() {
   const root = document.getElementById('root');
   try {
-    const u = await ask(''), n = await ask('net', {}), p = u.plan, left = p.gb ? p.gb * 2 ** 30 - p.used : 0, wk = n.list.filter((x) => x.to > Date.now() - 7 * 864e5).length + (n.cur ? 1 : 0);
+    const u = await ask(''), n = await ask('net', {}), p = u.plan, z = u.trip, left = p.gb ? p.gb * 2 ** 30 - p.used : 0, wk = n.list.filter((x) => x.to > Date.now() - 7 * 864e5).length + (n.cur ? 1 : 0);
     root.replaceChildren(...[
-      el('div', { className: 'c' }, el('div', { className: 't' }, el('b', { textContent: 'النهارده' }), el('span', { className: u.track.on ? 'g' : 'b', textContent: u.track.on ? 'بيعدّ' : 'واقف' })), el('div', { className: 'big', textContent: size(u.today.total) }),
+      el('div', { className: 'c' }, el('div', { className: 't' }, el('b', { textContent: z ? 'من آخر تصفير' : 'النهارده' }), el('span', { className: u.track.on ? 'g' : 'b', textContent: u.track.on ? 'بيعدّ' : 'واقف' })), el('div', { className: 'big', textContent: size(z ? z.total : u.today.total) }),
+        z && el('div', { className: 'm', textContent: 'من ' + new Date(z.t).toLocaleString('ar-EG-u-nu-latn', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) + ' · النهارده كله ' + size(u.today.total) }),
         p.gb > 0 && el('div', { className: 'm', textContent: left >= 0 ? 'فاضل ' + size(left) + ' من الباقة' : 'زايد عن الباقة ' + size(-left) }),
-        u.today.sites.length > 0 && el('ul', {}, ...u.today.sites.slice(0, 3).map((s) => el('li', {}, el('span', { textContent: s.site, dir: 'ltr' }), el('b', { textContent: size(s.down + s.up) }))))),
+        (z || u.today).sites.length > 0 && el('ul', {}, ...(z || u.today).sites.slice(0, 3).map((s) => el('li', {}, el('span', { textContent: s.site, dir: 'ltr' }), el('b', { textContent: size(s.down + s.up) })))),
+        el('button', { id: 'zero', className: 'o', style: 'margin-top:10px;width:100%', textContent: 'صفّر', on: () => ask('reset', {}).then(draw) })),
       el('div', { className: 'c' }, el('div', { className: 't' }, el('b', { textContent: 'خط النت' }), el('span', { className: n.cur ? 'b' : n.on ? 'g' : 'm', textContent: n.cur ? 'واقع دلوقتي' : n.on ? 'شغّال' : 'مش متراقب' })),
         el('div', { className: 't', style: 'align-items:center;margin-top:6px' }, el('span', { className: 'm', textContent: n.on || wk ? 'انقطاعات آخر 7 أيام: ' + wk : 'سجّل الانقطاعات أوتوماتيك' }), el('button', { className: n.on ? 'o' : '', id: 'net', textContent: n.on ? 'وقّف' : 'راقب', on: () => ask('net', { on: !n.on, address: n.host }).then(draw) }))),
+      el('label', { className: 'c t', style: 'align-items:center' }, el('b', { textContent: 'أقصى جودة ليوتيوب' }), (() => { const s = el('select', { id: 'q' }, ...[['', 'من غير حد'], ['hd1080', '1080p'], ['hd720', '720p'], ['large', '480p'], ['medium', '360p']].map(([value, textContent]) => el('option', { value, textContent }))); s.value = u.opts.quality; s.addEventListener('change', () => ask('quality', { q: s.value }).then(draw)); return s; })()),
       !u.track.on && el('div', { className: 'a' }, el('button', { id: 'go', textContent: 'العدّ واقف. شغّله', on: () => ask('track', { on: true }).then(draw) })),
       el('div', { className: 'a' }, el('button', { id: 'open', textContent: 'افتح عدّاد', on: () => { chrome.tabs.create({ url: ADDAD }); close(); } }), el('button', { className: 'o', textContent: 'افتح Routerly', on: () => { chrome.tabs.create({ url: ROUTERLY }); close(); } }))].filter(Boolean));
   } catch (e) { root.replaceChildren(el('div', { className: 'c', textContent: 'الإضافة مابتردش. اضغط ⟳ عليها في صفحة الإضافات.' })); }
 }
-draw(); setInterval(draw, 4000);
+draw(); setInterval(() => { if (document.activeElement.tagName !== 'SELECT') draw(); }, 4000);
