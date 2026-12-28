@@ -545,6 +545,11 @@ function sureLimit(site, mb, block) {
   return confirm(T('إنت مستهلك ' + plain(n) + ' من ' + site + ' النهارده، والحد بيتحسب من أول اليوم. يعني هيتقفل حالًا لحد بكرة. تكمّل؟\n\nلو عاوزه يفضل مفتوح، اكتب حد أكبر من ' + plain(n) + '.', site + ' already used ' + plain(n) + ' today, and limits count from the start of the day. It will be blocked now until tomorrow. Continue?\n\nTo keep it open, enter a limit above ' + plain(n) + '.'));
 }
 const land = (c) => { try { return c ? new Intl.DisplayNames([LANG ? 'en' : 'ar'], { type: 'region' }).of(c) : ''; } catch (e) { return c; } };
+/* الصفحة بتسأل بنفسها، ولو ماردّش بنجرّب من الإضافة */
+async function seenIp() {
+  try { const r = await fetch(CF + 'meta', { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(8000) }), j = await r.json(); if (j.clientIp) return { ip: String(j.clientIp), org: String(j.asOrganization || ''), country: String(j.country || ''), city: String(j.city || '') }; } catch (e) { /* الطريقة التانية */ }
+  return call('myip');
+}
 let SAFE_IP = null; // في الذاكرة بس
 const ACT = {
   range(v) { range = v; put('range', v); all = false; paint(); if (v === 'trip' && !atLeast(8)) loadEver(true).then(() => paint()); }, all() { all = !all; paint(); },
@@ -641,7 +646,7 @@ const ACT = {
     <h3 class="sh">${T('مواقع حاولت توصّل جهازك بناس تانية', 'Sites that tried to connect you to other people')}</h3><p class="mut">${o.guard ? T('الحماية شغّالة: الموقع مابيقدرش يبعت من خطك ولا يدّي الـIP بتاعك لزوار تانيين.', 'Protection is on: a site cannot upload over your line or hand your IP to its other visitors.') : T('الحماية مقفولة: المواقع دي تقدر تبعت من خطك، والناس اللي بتوصلك بيهم يقدروا يشوفوا الـIP بتاعك.', 'Protection is off: these sites can upload over your line, and the people they connect you to can see your IP.')}</p>
     ${l.length ? h`<ul class="prs">${l.map(([s, x]) => { const ok = o.shareOk.includes(s) || !o.guard; return h`<li><div><b><bdi>${s}</bdi></b><span>${ok ? (x.n ? T('وصّلك بـ', 'Connected you to ') + num(x.n) + T(x.n > 2 && x.n < 11 ? ' أجهزة' : ' جهاز', x.n === 1 ? ' device' : ' devices') : T('مسموحله', 'Allowed')) : T('اتمنع', 'Blocked') + (x.cut > 1 ? ' ' + num(x.cut) + T(x.cut < 11 ? ' مرات' : ' مرة', ' times') : '')} <small>${dn(localDay(x.t))}</small></span>${x.list.length > 0 && h`<small class="mk" dir="ltr">${x.list.slice(0, 8).join('  ')}</small>`}</div>${o.guard && h`<button class="btn o" data-a="guardOne" data-v="${s}">${o.shareOk.includes(s) ? T('امنعه', 'Block') : T('اسمحله', 'Allow')}</button>`}</li>`; })}</ul>${l.some((x) => x[1].list.length) && h`<p class="sm mut">${T('عناوين الناس التانية متغطّي نصها عن قصد: دي بيانات ناس ماعرفوش إنك شايفها، وانت محتاج تعرف العدد بس عشان تقرر.', 'Other people’s addresses are half hidden on purpose: they belong to people who do not know you can see them, and the count is what you need to decide.')}</p>`}` : h`<p>${T('مفيش مواقع لحد دلوقتي.', 'None so far.')}</p>`}`);
   },
-  async ipShow() { const b = $('#ipb'); if (b) { b.disabled = true; b.textContent = T('بنسأل…', 'Asking…'); } try { SAFE_IP = await call('myip'); } catch (e) { toast(why(e.message)); } if ($('#dlg').open) ACT.safe(); },
+  async ipShow() { const b = $('#ipb'); if (b) { b.disabled = true; b.textContent = T('بنسأل…', 'Asking…'); } try { SAFE_IP = await seenIp(); } catch (e) { toast(why(e.message)); } if ($('#dlg').open) ACT.safe(); },
   ipHide() { SAFE_IP = null; ACT.safe(); },
   async guardOne(v) { if (await send('guard', { site: v, ok: !U.opts.shareOk.includes(v) })) { toast(T('اتغيّر. حدّث صفحة الموقع.', 'Changed. Reload the site’s page.')); ACT.safe(); } },
   async adsHard(v) { if (await send('ads', { hard: v === '1' })) toast(v ? atLeast(17) ? T('قوي: بيمنع إعلانات الموقع نفسه، والنوافذ اللي بتفتح لوحدها.', 'Aggressive also blocks a site’s own ads and windows that open by themselves.') : T('قوي: بيمنع إعلانات الموقع نفسه كمان.', 'Aggressive also blocks a site’s own ads.') : T('عادي: بيمنع شركات الإعلانات والتتبع.', 'Standard blocks ad and tracking companies.')); },
