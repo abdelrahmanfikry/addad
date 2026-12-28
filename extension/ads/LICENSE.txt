@@ -1,4 +1,4 @@
-net.json, more.json, first.json, pop.json, names.js and hide.json are generated from these filter lists by tools/build_lists.py:
+net.json, more.json, first.json, pop.json, hide.css and hide.json are generated from these filter lists by tools/build_lists.py:
 
 EasyList and EasyPrivacy, by The EasyList authors, https://easylist.to/
 Liste AR, https://github.com/easylist/listear
