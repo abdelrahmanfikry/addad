@@ -33,15 +33,36 @@
   async function read(pc, last) {
     const now = new Map(); let any = false;
     for (const x of (await pc.getStats()).values()) if (x.type === 'transport') { any = true; now.set(x.id, [x.bytesReceived || 0, x.bytesSent || 0]); }
-    if (!any) return;
+    if (!any) return; if (plain(pc)) quiet(() => meet(pc));
     for (const [id, n] of now) { const l = last.get(id) || [0, 0]; pass(Math.max(0, n[0] - l[0]), Math.max(0, n[1] - l[1]), 'call'); last.set(id, n); }
   }
+  /* قناة بيانات من غير صوت ولا صورة ولا مايك = موقع بيوزّع ملفاته عن طريق الزوار، مش مكالمة */
+  let mic = false, guard = false, cutAt = 0; const plain = (pc) => { try { return !mic && pc.getTransceivers().length === 0; } catch (e) { return false; } }, met = new Set();
+  const post = (m) => window.postMessage({ __addad: 'peer', ...m }, location.origin === 'null' ? '*' : location.origin);
+  // عناوين الناس بتتغطّى هنا قبل ما تخرج: بنعدّهم، ومابنحفظش عنوان حد كامل
+  const mask = (a) => (a.includes(':') ? a.split(':').slice(0, 2).join(':') + ':…' : a.split('.').slice(0, 2).join('.') + '.x.x');
+  async function meet(pc) {
+    const s = await pc.getStats(), old = met.size; for (const x of s.values()) if (x.type === 'candidate-pair' && x.state === 'succeeded' && (x.nominated || x.bytesSent > 0)) { const r = s.get(x.remoteCandidateId), a = r && (r.address || r.ip); if (r) met.add(a || 'id:' + r.id); }
+    if (met.size !== old) post({ n: met.size, list: [...new Set([...met].filter((a) => /^[\d.]+$|^[\da-f:]+$/i.test(a)).map(mask))].slice(0, 20) });
+  }
+  const cut = () => { if (Date.now() - cutAt > 5000) { cutAt = Date.now(); post({ cut: true }); } };
+  quiet(() => { const M = window.MediaDevices && MediaDevices.prototype; for (const k of ['getUserMedia', 'getDisplayMedia']) { const f = M && M[k]; if (f) M[k] = { [k]() { mic = true; return f.apply(this, arguments); } }[k]; } });
+  quiet(() => { const P = RTCPeerConnection.prototype, f = P.setLocalDescription; P.setLocalDescription = function setLocalDescription() { if (guard && !shareOff && plain(this)) quiet(() => { this.setConfiguration({ ...this.getConfiguration(), iceServers: [], iceTransportPolicy: 'relay' }); cut(); }); return f.apply(this, arguments); }; });
+  /* الوضع القوي: نافذة بتفتح لوحدها على موقع تاني بتتوقف، وبنقول للمستخدم عشان لو كان عايزها. تسجيل الدخول والدفع والمشاركة مسموحين */
+  let pops = false; const FINE = ['google.com', 'youtube.com', 'facebook.com', 'apple.com', 'microsoftonline.com', 'microsoft.com', 'live.com', 'github.com', 'paypal.com', 'stripe.com', 'twitter.com', 'x.com', 'linkedin.com', 'whatsapp.com', 'wa.me', 't.me', 'telegram.me', 'telegram.org', 'instagram.com', 'amazon.com', 'paymob.com', 'fawry.com'];
+  const under = (h, d) => h === d || h.endsWith('.' + d), base = (h) => { const p = h.split('.'); return p.slice(p.length > 2 && p[p.length - 1].length === 2 && p[p.length - 2].length <= 3 ? -3 : -2).join('.'); };
+  const stray = (u) => { if (!pops) return ''; try { const x = new URL(u, location.href); return /^https?:$/.test(x.protocol) && base(x.hostname) !== base(location.hostname) && !FINE.some((d) => under(x.hostname, d)) ? x.href : ''; } catch (e) { return ''; } };
+  const stop = (u) => window.postMessage({ __addad: 'pop', url: u }, location.origin === 'null' ? '*' : location.origin);
+  quiet(() => {
+    const f = window.open; window.open = function open(u) { const x = u ? stray(String(u)) : ''; if (!x) return f.apply(this, arguments); stop(x); return { closed: false, opener: null, location: { href: x }, document: { write() {}, close() {} }, close() {}, focus() {}, blur() {}, postMessage() {} }; };
+    const A = HTMLAnchorElement.prototype, c = HTMLElement.prototype.click; A.click = function click() { const x = this.target && this.target !== '_self' && !this.hasAttribute('download') ? stray(this.href) : ''; if (x) return stop(x); return c.call(this); };
+  });
   function tick() {
     for (const [pc, last] of calls) { if (pc.connectionState === 'closed') calls.delete(pc); else read(pc, last).catch(() => {}); }
     if (!calls.size) { clearInterval(poll); poll = 0; }
   }
   /* المستخدم منع الموقع ده يرفع من خطه: الاتصالات الشغّالة بتتقفل، والجديدة بتتعمل من غير طريق توصل بيه لحد، فالصفحة مابتقعش */
-  addEventListener('message', (e) => { const d = e.data; if (e.source !== window || !d || d.__addad !== 'share') return; shareOff = d.off === true; if (shareOff) for (const [pc, last] of calls) read(pc, last).catch(() => {}).then(() => quiet(() => pc.close())); });
+  addEventListener('message', (e) => { const d = e.data; if (e.source !== window || !d || d.__addad !== 'share') return; shareOff = d.off === true; guard = d.guard === true; pops = d.pops === true; if (shareOff || guard) for (const [pc, last] of calls) if (pc.connectionState !== 'closed' && (shareOff || plain(pc))) read(pc, last).catch(() => {}).then(() => { if (!shareOff) cut(); quiet(() => pc.close()); }); });
   const noRoute = (o) => (shareOff ? { ...(o && typeof o === 'object' ? o : {}), iceServers: [], iceTransportPolicy: 'relay' } : o);
   const watch = (name, seen) => quiet(() => { const C = window[name]; if (C) window[name] = new Proxy(C, { construct(t, a, n) { const o = Reflect.construct(t, name === 'RTCPeerConnection' && shareOff ? [noRoute(a[0]), ...a.slice(1)] : a, n); quiet(() => seen(o)); return o; } }); });
   const call = (pc) => { calls.set(pc, new Map()); if (!poll) poll = setInterval(tick, 3000); };
