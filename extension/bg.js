@@ -175,6 +175,7 @@ async function heal(id) {
   if (went[id]) { // كان مقفول بحد واتفتح: يرجع للصفحة اللي كانت مفتوحة
     const now = t.pendingUrl || t.url; if (now === went[id]) return; /* لسه بيتنقل */ if (!now.startsWith(SITE)) { delete went[id]; keepHurt(); } else { if (blockOf(pageSite(hostOf(went[id])))) return; const url = went[id]; delete went[id]; keepHurt(); return chrome.tabs.update(id, { url }); }
   }
+  if (veiled[id] && !adsOn(pageSite(hostOf(t.url)))) { delete veiled[id]; if (!(hurt[id] || {}).ads && await anyHidden(id, hostOf(t.url)).catch(() => false)) hurt[id] = { ...hurt[id], ads: 1 }; }
   const o = optsOf(), h = hurt[id], back = h ? ['ads', 'images', 'video'].filter((k) => h[k] && (k === 'ads' ? !adsOn(pageSite(hostOf(t.url))) : !o[k])) : []; if (!back.length) return;
   const l = await chrome.scripting.executeScript({ target: { tabId: id, allFrames: true }, func: look, args: [back.includes('images')] }).catch(() => []), r = l.map((x) => x.result).filter(Boolean);
   if (!r.length || h.post || t.audible || CALLS.includes(pageSite(hostOf(t.url))) || r.some((x) => x.busy)) return;
@@ -182,12 +183,11 @@ async function heal(id) {
   if (at && /(^|\.)youtube\.com$/.test(u.hostname) && u.pathname === '/watch') { u.searchParams.set('t', at + 's'); return chrome.tabs.update(id, { url: u.href }); } // يكمّل من نفس الثانية
   return chrome.tabs.reload(id);
 }
-const stopHide = () => chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] }).then((l) => { for (const t of l) if (!adsOn(pageSite(hostOf(t.url)))) chrome.tabs.sendMessage(t.id, { type: 'hide', on: false }).catch(() => {}); });
 const healAll = () => chrome.tabs.query({ active: true }).then((l) => { for (const t of l) heal(t.id).catch(() => {}); });
 /* نزّلت قاطع الإعلانات: اللي ظاهر منها بيتشال في لحظته من غير تحميل */
 async function hideAds() {
   for (const t of await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] })) {
-    if (!adsOn(pageSite(hostOf(t.url)))) continue; chrome.tabs.sendMessage(t.id, { type: 'hide', on: true }).catch(() => {});
+    if (!adsOn(pageSite(hostOf(t.url)))) continue; veiled[t.id] = 1; const from = { tab: t, frameId: 0, url: t.url }; hideStart(from).catch(() => {}); chrome.scripting.insertCSS({ target: { tabId: t.id }, files: ['ads/hide.css'], origin: 'USER' }).catch(() => {});
     chrome.scripting.executeScript({ target: { tabId: t.id }, args: [ADS], func: (l) => { let n = 0; for (const f of document.querySelectorAll('iframe[src]')) { let h = ''; try { h = new URL(f.src).hostname; } catch (e) { continue; } if (l.some((x) => h === x || h.endsWith('.' + x)) && !location.hostname.endsWith(h.split('.').slice(-2).join('.'))) { f.remove(); n++; } } return n; } }).then(([r]) => { if (r && r.result) { hurt[t.id] = { ...hurt[t.id], ads: 1 }; keepHurt(); } }, () => {});
   }
 }
@@ -216,15 +216,17 @@ chrome.tabs.onUpdated.addListener((id, x) => { if (x.url && young.size) ready.th
 async function hideStart(from) {
   if (!from.frameId) { const css = mineCss(pageSite(hostOf(from.url))); if (css) chrome.scripting.insertCSS({ target: { tabId: from.tab.id }, css, origin: 'USER' }).catch(() => {}); }
   const host = hostOf(from.url), top = pageSite(hostOf(from.tab.url || from.url)); if (!host || !adsOn(top)) return { on: false };
-  const L = await hideReady(), up = parents(host); if (up.some((h) => L.nh.has(h))) return { on: true, names: false };
-  const bad = hideFrom(L, host), names = !up.some((h) => L.ng.has(h)), own = up.flatMap((h) => (Object.hasOwn(L.s, h) ? L.s[h] : [])).filter((x) => !bad.has(x)), l = names ? own.concat(L.c.filter((x) => !bad.has(x))) : own;
-  if (l.length) hideIn(from, l); if (own.length) hidden(from.tab.id); return { on: true, names, bad: [...bad].filter((x) => L.g.has(x)) };
+  veiled[from.tab.id] = 1; const L = await hideReady(), up = parents(host); if (up.some((h) => L.nh.has(h))) return { on: true };
+  const bad = hideFrom(L, host), odd = [...bad].some((x) => L.g.has(x) || L.c.includes(x)), own = up.flatMap((h) => (Object.hasOwn(L.s, h) ? L.s[h] : [])).filter((x) => !bad.has(x)), l = odd && !up.some((h) => L.ng.has(h)) ? own.concat([...L.g, ...L.c].filter((x) => !bad.has(x))) : own;
+  if (l.length) hideIn(from, l); return { on: true };
 }
-const hidden = (id) => { const h = hurt[id] || (hurt[id] = {}); if (!h.ads) { h.ads = 1; keepHurt(); } };
-async function hideNames(from, list) {
-  if (!Array.isArray(list) || !adsOn(pageSite(hostOf(from.tab.url || from.url)))) return; const L = await hideReady(), bad = hideFrom(L, hostOf(from.url)), l = list.slice(0, 2000).filter((x) => typeof x === 'string' && L.g.has(x) && !bad.has(x)); if (l.length) { hidden(from.tab.id); return hideIn(from, l); }
+const veiled = {}; // تابات اتفتحت والإخفاء شغّال
+/* الصفحة فيها حاجة مخفية فعلًا؟ بنسأل مرة واحدة لما المستخدم يسمح بالإعلانات تاني */
+async function anyHidden(id, host) {
+  const L = await hideReady(), [r] = await chrome.scripting.executeScript({ target: { tabId: id }, func: () => { const s = new Set(); for (const e of document.querySelectorAll('[id],[class]')) { if (typeof e.id === 'string' && e.id) s.add('#' + e.id); for (const c of e.classList) s.add('.' + c); } return [...s]; } }), n = new Set(r.result);
+  return [...n].some((x) => L.g.has(x)) || parents(host).some((h) => (L.s[h] || []).some((x) => n.has(x)));
 }
-chrome.tabs.onActivated.addListener((x) => ready.then(() => { if (hurt[x.tabId] || went[x.tabId]) return heal(x.tabId); }).catch(() => {}));
+chrome.tabs.onActivated.addListener((x) => ready.then(() => { if (hurt[x.tabId] || went[x.tabId] || veiled[x.tabId]) return heal(x.tabId); }).catch(() => {}));
 /* وصل للحد ومطلوب يتقفل: التابات المفتوحة منه بتتنقل لصفحة الحد على طول، فالفيديو الشغّال بيقف */
 async function shut() {
   for (const t of await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] })) { const x = pageSite(hostOf(t.url)), why = blockOf(x); if (why) went[t.id] = t.url, keepHurt(), chrome.tabs.update(t.id, { url: SITE + '?' + why + '=' + encodeURIComponent(x) }).catch(() => {}); }
@@ -286,6 +288,13 @@ const VIDEO = ['googlevideo.com', 'nflxvideo.net', 'ttvnw.net', 'tiktokv.com', '
 const HOME = new URL(SITE).hostname;
 let ruling = Promise.resolve();
 /* قواعد المنع بتتبني من الأول كل مرة من الإعدادات، فمفيش منع بيفضل ناسي */
+/* الإخفاء العام: ملف CSS بيحطه المتصفح أول ما الصفحة تبدأ. المواقع اللي ليها استثناءات في القايمة بتتساب، وhideStart بيتصرف فيها */
+const oddHosts = (L) => [...new Set([...L.ng, ...L.nh, ...Object.keys(L.x).filter((h) => L.x[h].some((s) => L.g.has(s) || L.c.includes(s)))])].filter((h) => !h.endsWith('.*'));
+async function veil(free) {
+  const [had] = await chrome.scripting.getRegisteredContentScripts({ ids: ['veil'] }); if (!free) return had && chrome.scripting.unregisterContentScripts({ ids: ['veil'] }).catch(() => {});
+  const L = await hideReady(), out = [...new Set([...free, ...oddHosts(L)])].map((h) => '*://*.' + h + '/*').sort(); if (had && JSON.stringify([...(had.excludeMatches || [])].sort()) === JSON.stringify(out)) return;
+  const one = { id: 'veil', css: ['ads/hide.css'], matches: ['http://*/*', 'https://*/*'], excludeMatches: out, runAt: 'document_start', allFrames: true }; await (had ? chrome.scripting.updateContentScripts([one]) : chrome.scripting.registerContentScripts([one])).catch((e) => console.error(e));
+}
 /* يوتيوب محتاج ملف يشتغل قبل المشغّل نفسه، فبيتسجّل بس والمنع شغّال */
 async function youTube(on) {
   const had = (await chrome.scripting.getRegisteredContentScripts({ ids: ['yt'] })).length > 0; if (had === on) return;
@@ -305,7 +314,7 @@ function rules() {
     if (o.ads) {
       const free = [HOME, ...o.adsOk.flatMap(domainsOf)]; add.push({ id: id++, priority: 5, action: { type: 'allowAllRequests' }, condition: { requestDomains: free, resourceTypes: ['main_frame'] } }, { id: id++, priority: 5, action: { type: 'allow' }, condition: { initiatorDomains: free } }, { id: id++, priority: 4, action: { type: 'redirect', redirect: { extensionPath: '/ima.js' } }, condition: { urlFilter: '||imasdk.googleapis.com/js/sdkloader/ima3.js', resourceTypes: ['script'] } });
     }
-    const want = o.ads ? ['ads', 'adsMore', ...(o.adsHard ? ['adsHard'] : [])] : [], have = await chrome.declarativeNetRequest.getEnabledRulesets(), more = want.filter((x) => !have.includes(x)), less = have.filter((x) => !want.includes(x)); shareAll(); chrome.storage.local.set({ quick: { on: o.ads, ok: [HOME, ...o.adsOk.flatMap(domainsOf)] } }); await youTube(o.ads && !o.adsOk.includes('youtube.com'));
+    const want = o.ads ? ['ads', 'adsMore', ...(o.adsHard ? ['adsHard'] : [])] : [], have = await chrome.declarativeNetRequest.getEnabledRulesets(), more = want.filter((x) => !have.includes(x)), less = have.filter((x) => !want.includes(x)); shareAll(); await veil(o.ads ? [HOME, ...o.adsOk.flatMap(domainsOf)] : null); await youTube(o.ads && !o.adsOk.includes('youtube.com'));
     if (more.length || less.length) await chrome.declarativeNetRequest.updateEnabledRulesets({ enableRulesetIds: more, disableRulesetIds: less }).catch((e) => { console.error(e); if (want.length) add.push({ id: id++, priority: 1, action: { type: 'block' }, condition: { requestDomains: ADS, domainType: 'thirdParty', excludedResourceTypes: ['main_frame'] } }); }); // القايمة الكبيرة اترفضت: القصيرة تسدّ
     const old = await chrome.declarativeNetRequest.getDynamicRules(); await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: old.map((x) => x.id), addRules: add });
   }).catch((e) => console.error(e));
@@ -650,7 +659,7 @@ function site(what, b) {
   b = b && typeof b === 'object' ? b : {};
   if (locked() && GUARDED.includes(what) && !(what === 'reset')) return { error: 'LOCKED' };
   if (what === 'track') { data.paused = b.on !== true; badge(); save(); }
-  else if (what === 'opts') { const ads = optsOf().ads; if (!setOpts(b)) return { error: 'BAD_LIMIT' }; capAll(); shareAll(); return rules().then(shut).then(() => { if (!ads && optsOf().ads) hideAds(); else if (ads && !optsOf().ads) stopHide(); healAll(); return { data: report() }; }); }
+  else if (what === 'opts') { const ads = optsOf().ads; if (!setOpts(b)) return { error: 'BAD_LIMIT' }; capAll(); shareAll(); return rules().then(shut).then(() => { if (!ads && optsOf().ads) hideAds(); healAll(); return { data: report() }; }); }
   else if (what === 'reset') reset(b);
   else if (what === 'one') { // الموقع المفتوح قدامك، لنافذة الأيقونة
     const s = isPage(b.url) ? pageSite(hostOf(b.url)) : ''; return { data: s && s !== HOME && s.includes('.') ? { site: s, used: todayOf(s), time: timeOf(s), ads: (hurt[Number(b.id)] || {}).n || 0, adsOk: optsOf().adsOk.includes(s), gone: ((data.gone || {})[s] || []).length, limit: optsOf().limits[s] || null } : { site: '' } };
@@ -667,7 +676,7 @@ function site(what, b) {
   } else if (what === 'ads') { // درع الإعلانات: تشغيل، أو قوة، أو سماح لموقع واحد
     const o = optsOf(), was = o.ads, s = b.site === undefined ? '' : pageSite(String(b.site)); if (s && !cleanSites([s]).length) return { error: 'BAD_LIMIT' };
     data.opts = { ...o, ads: b.on === undefined ? o.ads : b.on === true, adsHard: b.hard === undefined ? o.adsHard : b.hard === true, adsOk: !s ? o.adsOk : b.ok === true ? cleanSites([s, ...o.adsOk]) : o.adsOk.filter((x) => x !== s) }; save();
-    return rules().then(() => { if (optsOf().ads && (!was || (s && b.ok !== true))) hideAds(); stopHide(); healAll(); return { data: report() }; });
+    return rules().then(() => { if (optsOf().ads && (!was || (s && b.ok !== true))) hideAds(); healAll(); return { data: report() }; });
   } else if (what === 'hot') { // نت الموبايل: أقصى توفير بضغطة، والإعدادات القديمة محفوظة وبترجع زي ما كانت
     const o = optsOf(); if (b.on === true && !o.hot) data.opts = { ...o, hot: { quality: o.quality, video: o.video, images: o.images }, quality: 'medium', video: true, images: true }; else if (b.on !== true && o.hot) data.opts = { ...o, ...o.hot, hot: null };
     save(); capAll(); return rules().then(() => { healAll(); return { data: report() }; });
@@ -707,7 +716,6 @@ chrome.runtime.onMessage.addListener((m, from, reply) => {
   if (m.type === 'gone') { ready.then(() => { const s = pageSite(hostOf(from.url)), x = String(m.sel || ''); if (!from.frameId && isPage(from.url) && x && x.length < 1000 && !/[{}]/.test(x)) return gone(s, [...((data.gone || {})[s] || []), x]); }).catch(() => {}); return; }
   if (m.type === 'pop') { ready.then(() => { adCount(from.tab.id); chrome.tabs.sendMessage(from.tab.id, { type: 'pop', url: m.url }, { frameId: 0 }).catch(() => {}); }); return; }
   if (m.type === 'open') { if (/^https?:/.test(String(m.url))) chrome.tabs.create({ url: String(m.url), openerTabId: from.tab.id }).then((t) => setTimeout(() => young.delete(t.id), 300)).catch(() => {}); return; }
-  if (m.type === 'names') { ready.then(() => hideNames(from, m.list)).catch(() => {}); return; }
   if (m.type === 'peer') { ready.then(() => { if (isPage(from.tab.url)) peer(pageSite(hostOf(from.tab.url)), m); }); return; }
   if (m.type === 'heal') { ready.then(() => heal(from.tab.id)).catch(() => {}); return; }
   if (m.type === 'seen') { ready.then(() => { dismiss((x) => x.id === m.id); if (m.open === true) return openSite(); }).catch(() => {}); return; }
@@ -716,12 +724,12 @@ chrome.runtime.onMessage.addListener((m, from, reply) => {
   ready.then(() => measured(m, from.tab.id, (from.frameId && m.type === 'live' && !m.call && isPage(from.url) ? from.url : from.tab.url || from.url) || ''));
 });
 chrome.tabs.onUpdated.addListener((id, x) => { if (x.url) ready.then(() => { setTab(id, x.url); return pulse(); }); });
-chrome.tabs.onRemoved.addListener((id) => ready.then(() => { delete tabs[id]; flow.delete(id); delete hurt[id]; delete went[id]; chrome.storage.session.set({ tabs, hurt, went }); }));
+chrome.tabs.onRemoved.addListener((id) => ready.then(() => { delete tabs[id]; flow.delete(id); delete hurt[id]; delete went[id]; delete veiled[id]; chrome.storage.session.set({ tabs, hurt, went }); }));
 /* التابات اللي كانت مفتوحة قبل التسطيب أو التحديث: المتصفح مابيحطش فيها القياس لوحده، فالفيديو فيها ماكانش بيتحسب */
 async function rejoin() {
   for (const t of await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] })) {
     const target = { tabId: t.id, allFrames: true };
-    chrome.scripting.executeScript({ target, files: ['relay.js', 'ads/names.js', 'hide.js'], injectImmediately: true }).catch(() => {});
+    chrome.scripting.executeScript({ target, files: ['relay.js', 'hide.js'], injectImmediately: true }).catch(() => {});
     chrome.scripting.executeScript({ target, files: ['measure.js'], world: 'MAIN', injectImmediately: true }).catch(() => {});
     if (SITES.some((x) => String(t.url).startsWith(x))) chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['site.js'] }).catch(() => {});
   }

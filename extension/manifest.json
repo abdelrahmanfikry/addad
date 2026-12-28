@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "عدّاد: كل موقع سحب كام",
   "description": "بيعدّ كل موقع سحب كام من النت في المتصفح ده، والأرقام بتظهر في موقع عدّاد وبتفضل على جهازك.",
-  "version": "1.17.0",
+  "version": "1.18.0",
   "minimum_chrome_version": "111",
   "permissions": ["webRequest", "storage", "unlimitedStorage", "downloads", "notifications", "alarms", "scripting", "idle", "declarativeNetRequestWithHostAccess"],
   "host_permissions": ["http://*/*", "https://*/*"],
@@ -17,7 +17,7 @@
   ] },
   "content_scripts": [
     { "matches": ["http://*/*", "https://*/*"], "js": ["measure.js"], "all_frames": true, "run_at": "document_start", "world": "MAIN" },
-    { "matches": ["http://*/*", "https://*/*"], "js": ["relay.js", "ads/names.js", "hide.js"], "all_frames": true, "run_at": "document_start" },
+    { "matches": ["http://*/*", "https://*/*"], "js": ["relay.js", "hide.js"], "all_frames": true, "run_at": "document_start" },
     { "matches": ["https://abdelrahmanfikry.github.io/addad/*", "https://abdelrahmanfikry.github.io/routerly/*"], "js": ["site.js"], "run_at": "document_start" }
   ]
 }
