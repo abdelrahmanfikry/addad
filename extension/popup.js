@@ -1,7 +1,8 @@
 'use strict';
 /* نافذة الأيقونة: أهم الأرقام من غير ما تفتح الموقع. كل نص بيتحط textContent */
 const ADDAD = 'https://abdelrahmanfikry.github.io/addad/', ROUTERLY = 'https://abdelrahmanfikry.github.io/routerly/';
-const ask = (what, body) => chrome.runtime.sendMessage({ type: 'popup', what, body }).then((r) => { if (!r || r.error) throw new Error(r ? r.error : 'DOWN'); return r.data; });
+let note = '';
+const ask = (what, body) => chrome.runtime.sendMessage({ type: 'popup', what, body }).then((r) => { if (!r || r.error) throw new Error(r ? r.error : 'DOWN'); return r.data; }).catch((e) => { if (e.message !== 'LOCKED') throw e; note = 'الإعدادات مقفولة برقم سري. افتحها من موقع عدّاد.'; });
 const size = (b) => { const [n, u] = b >= 2 ** 30 ? [b / 2 ** 30, 'جيجا'] : b >= 2 ** 20 ? [b / 2 ** 20, 'ميجا'] : [b / 1024, 'كيلو']; return n.toLocaleString('en-US', { maximumFractionDigits: n < 10 && u !== 'كيلو' ? 2 : 0 }) + ' ' + u; };
 function el(tag, o = {}, ...kids) { const e = document.createElement(tag); for (const [k, v] of Object.entries(o)) k === 'on' ? e.addEventListener('click', v) : (e[k] = v); e.append(...kids.filter((x) => x !== null && x !== false)); return e; }
 const mbs = (n) => (n >= 1000 ? n / 1000 + ' جيجا' : n + ' ميجا');
@@ -10,6 +11,7 @@ async function draw() {
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }), s1 = await ask('one', { url: (tab && tab.url) || '' }), u = await ask(''), n = await ask('net', {}), p = u.plan, z = u.trip, left = p.gb ? p.gb * 2 ** 30 - p.used : 0, wk = n.list.filter((x) => x.to > Date.now() - 7 * 864e5).length + (n.cur ? 1 : 0);
     root.replaceChildren(...[
+      note && el('div', { className: 'c b', role: 'alert', textContent: note }),
       el('div', { className: 'c' }, el('div', { className: 't' }, el('b', { textContent: z ? 'من آخر تصفير' : 'النهارده' }), el('span', { className: u.track.on ? 'g' : 'b', textContent: u.track.on ? 'بيعدّ' : 'واقف' })), el('div', { className: 'big', textContent: size(z ? z.total : u.today.total) }),
         z && el('div', { className: 'm', textContent: 'من ' + new Date(z.t).toLocaleString('ar-EG-u-nu-latn', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) + ' · النهارده كله ' + size(u.today.total) }),
         p.gb > 0 && el('div', { className: 'm', textContent: left >= 0 ? 'فاضل ' + size(left) + ' من الباقة' : 'زايد عن الباقة ' + size(-left) }),

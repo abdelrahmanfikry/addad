@@ -200,6 +200,40 @@ const isYouTube = (u) => /(^|\.)youtube\.com$/.test(hostOf(u || ''));
 const capTab = (t) => chrome.scripting.executeScript({ target: { tabId: t.id }, world: 'MAIN', func: cap, args: [optsOf().quality, optsOf().bgLow] }).catch(() => {});
 const capAll = () => chrome.tabs.query({ url: '*://*.youtube.com/*' }).then((l) => l.forEach(capTab));
 chrome.tabs.onUpdated.addListener((id, x, t) => { if (x.status && isYouTube(t.url)) ready.then(() => { if (optsOf().quality || optsOf().bgLow) capTab(t); }); });
+/* إمتى شغّلت كل توفير، عشان نقارن الاستهلاك قبله وبعده */
+function marks(o, n) {
+  const m = { ...data.marks }, on = (x) => ({ ...(x.quality ? { 'youtube.com': 'quality' } : {}), ...Object.fromEntries(Object.keys(x.tlimits).map((s) => [s, 'time'])), ...Object.fromEntries(Object.keys(x.limits).map((s) => [s, 'limit'])), ...Object.fromEntries(x.noShare.map((s) => [s, 'share'])) }), was = on(o), now = on(n);
+  for (const s of Object.keys(now)) if (!Object.hasOwn(was, s) || !Object.hasOwn(m, s)) m[s] = { t: Date.now(), why: now[s] };
+  for (const s of Object.keys(m)) if (!Object.hasOwn(now, s)) delete m[s];
+  data.marks = m;
+}
+/* رقم سري على الإعدادات. بيتحفظ متشفّر، وبعد 5 محاولات غلط بيستنى 5 دقايق */
+let openTill = 0, tries = { n: 0, till: 0 };
+const GUARDED = ['opts', 'limit', 'quality', 'hot', 'track', 'clear', 'restore', 'plan', 'reload', 'device'];
+const locked = () => !!data.pin && Date.now() > openTill;
+const hashPin = async (p, salt) => { const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(p), 'PBKDF2', false, ['deriveBits']); return [...new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', iterations: 2e5, salt: new Uint8Array(salt) }, k, 256))].join(','); };
+async function pin(b) {
+  if (data.pin) {
+    if (b.lock === true) { openTill = 0; chrome.storage.session.set({ openTill }); return { data: report() }; }
+    if (Date.now() < tries.till) return { error: 'PIN_WAIT' };
+    if ((await hashPin(String(b.pin || ''), data.pin.salt)) !== data.pin.hash) { tries.n++; if (tries.n >= 5) tries = { n: 0, till: Date.now() + 3e5 }; chrome.storage.session.set({ tries }); return { error: 'PIN_BAD' }; }
+    tries = { n: 0, till: 0 }; if (b.off === true) { delete data.pin; save(); } else openTill = Date.now() + 6e5;
+  } else {
+    if (!/^\d{4,8}$/.test(String(b.pin))) return { error: 'PIN_SHAPE' }; const salt = [...crypto.getRandomValues(new Uint8Array(16))]; data.pin = { salt, hash: await hashPin(String(b.pin), salt) }; openTill = 0; save();
+  }
+  chrome.storage.session.set({ tries, openTill }); return { data: report() };
+}
+/* أرقام جهاز تاني من ملف نسخته: بنحفظ مجموع كل يوم وأكتر المواقع بس، ومابتدخلش على أرقام الجهاز ده */
+function device(b) {
+  const name = String(b.name || '').trim().slice(0, 30); if (!name) return { error: 'BAD_FILE' }; const all = { ...data.other };
+  if (b.remove === true) delete all[name];
+  else {
+    const x = b.file && b.file.addad === 1 && b.file.data; if (!x || x.v !== 1 || !x.days || typeof x.days !== 'object' || (!Object.hasOwn(all, name) && Object.keys(all).length >= 10)) return { error: 'BAD_FILE' }; const days = {}, sites = {}, from = dayKey(Date.now() - 62 * 864e5), num = (n) => Number.isFinite(n) && n >= 0 && n < 1e15;
+    for (const [k, d] of Object.entries(x.days)) { if (!/^\d{4}-\d\d-\d\d$/.test(k) || !d || typeof d !== 'object') return { error: 'BAD_FILE' }; if (k < from) continue; let t = 0; for (const [s, n] of Object.entries(d.sites || {})) { if (!Array.isArray(n) || !num(n[0]) || !num(n[1]) || !/^[a-z0-9.:[\]-]{1,253}$/i.test(s)) return { error: 'BAD_FILE' }; t += n[0] + n[1]; if (k >= dayKey(cycleOf(Date.now(), data.plan.day).start)) sites[s] = (Object.hasOwn(sites, s) ? sites[s] : 0) + n[0] + n[1]; } if (Array.isArray(d.total) && d.total.every(num)) t += d.total[0] + d.total[1]; days[k] = t; }
+    all[name] = { at: num(b.file.at) ? b.file.at : Date.now(), days, sites: Object.entries(sites).sort((p, q) => q[1] - p[1]).slice(0, 10) };
+  }
+  data.other = all; save(); return { data: report() };
+}
 function setOpts(b) {
   const o = optsOf(), n = { limits: {}, video: b.video === true, images: b.images === true, spike: b.spike === true, badge: b.badge === true, quality: QUALITY.includes(b.quality) ? b.quality : '', dayMb: b.dayMb === undefined ? o.dayMb : Number(b.dayMb), noShare: Array.isArray(b.noShare) ? [...new Set(b.noShare.map((x) => pageSite(String(x))))].filter((x) => /^[a-z0-9.-]{3,253}$/.test(x) && x.includes('.')).slice(0, 100) : o.noShare, focus: o.focus, hot: o.hot, ...Object.fromEntries(['bgLow', 'ads', 'timeOn'].map((k) => [k, b[k] === undefined ? o[k] : b[k] === true])), tlimits: o.tlimits }, l = Object.entries(b.limits && typeof b.limits === 'object' ? b.limits : {});
   if (b.tlimits !== undefined) {
@@ -214,9 +248,9 @@ function setOpts(b) {
   if (l.length > 50 || !(n.dayMb >= 0 && n.dayMb <= 1e6)) return false;
   if (n.dayMb !== o.dayMb) for (const k of Object.keys(told)) if (/^day\d+:/.test(k)) delete told[k];
   for (const [name, v] of l) { const site = pageSite(name); if (site === HOME || !/^[a-z0-9.-]{3,253}$/.test(site) || !site.includes('.') || !v || !(v.mb >= 1 && v.mb <= 1e6)) return false; n.limits[site] = { mb: Number(v.mb), block: v.block === true, free: v.free === true ? dayKey(Date.now()) : (o.limits[site] || {}).free || '' }; if (v.free === false) n.limits[site].free = ''; }
-  data.opts = n; for (const k of Object.keys(told)) { const m = /^(?:full|near):.{10}(.+)$/.exec(k); if (m && JSON.stringify(o.limits[m[1]]) !== JSON.stringify(n.limits[m[1]])) delete told[k]; } chrome.storage.session.set({ told }); save(); badge(); for (const k of Object.keys(told)) if (/^tim/.test(k) && JSON.stringify(o.tlimits) !== JSON.stringify(n.tlimits)) delete told[k]; focusWas = focusNow(); focusAlarm(); pulse(); return true;
+  marks(o, n); data.opts = n; for (const k of Object.keys(told)) { const m = /^(?:full|near):.{10}(.+)$/.exec(k); if (m && JSON.stringify(o.limits[m[1]]) !== JSON.stringify(n.limits[m[1]])) delete told[k]; } chrome.storage.session.set({ told }); save(); badge(); for (const k of Object.keys(told)) if (/^tim/.test(k) && JSON.stringify(o.tlimits) !== JSON.stringify(n.tlimits)) delete told[k]; focusWas = focusNow(); focusAlarm(); pulse(); return true;
 }
-const ready = Promise.all([chrome.storage.local.get(['data', 'm:' + log.h, 'm:' + (log.h - 1)]), chrome.storage.session.get(['tabs', 'told', 'cur'])]).then(([a, b]) => { if (a.data && a.data.v === 1) data = a.data; log.m = a['m:' + log.h] || {}; before = a['m:' + (log.h - 1)] || {}; if (!data.minutes) { data.minutes = Date.now(); save(); } if (b.tabs) tabs = b.tabs; if (b.told) told = b.told; if (b.cur) cur = b.cur; })
+const ready = Promise.all([chrome.storage.local.get(['data', 'm:' + log.h, 'm:' + (log.h - 1)]), chrome.storage.session.get(['tabs', 'told', 'cur', 'openTill', 'tries'])]).then(([a, b]) => { if (a.data && a.data.v === 1) data = a.data; log.m = a['m:' + log.h] || {}; before = a['m:' + (log.h - 1)] || {}; if (!data.minutes) { data.minutes = Date.now(); save(); } if (b.tabs) tabs = b.tabs; if (b.told) told = b.told; if (b.cur) cur = b.cur; if (b.openTill) openTill = b.openTill; if (b.tries) tries = b.tries; })
   .then(() => chrome.tabs.query({})).then((l) => { for (const t of l) if (!tabs[t.id]) setTab(t.id, t.url); });
 ready.then(() => { chrome.alarms.get('time').then((a) => { if (!a) chrome.alarms.create('time', { periodInMinutes: 1 }); }); pulse(); badge(); chrome.alarms.get('day').then((a) => { if (!a || a.scheduledTime > Date.now() + 25 * 36e5) midnight(); }); chrome.alarms.get('focus').then((a) => { if (!a && optsOf().focus.on) focusAlarm(); }); chrome.alarms.get('net').then((a) => { if (!a && netOf().on) netAlarm(); }); });
 
@@ -402,7 +436,7 @@ function report() {
   const days = []; for (const d = new Date(cy.start); dayKey(d) <= dayKey(t); d.setDate(d.getDate() + 1)) { const k = dayKey(d), x = data.days[k]; days.push({ d: k, total: x ? total(x)[0] + total(x)[1] : 0, home: null }); }
   let left = 0; for (const d = new Date(new Date(t).setHours(0, 0, 0, 0)); d < cy.end; d.setDate(d.getDate() + 1)) left++;
   const before = data.plan.beforeCycle === start ? data.plan.before : 0, month = range(start);
-  return { since: data.since, today: range(dayKey(t)), week: range(dayKey(wk)), month, days, plan: { gb: data.plan.gb, day: data.plan.day, before, used: month.total + before * 2 ** 30, start, end: dayKey(cy.end), left }, track: { on: !data.paused, auto: true, error: '' }, home: false, computer: true, saveError, trip: trip(), trips: data.trips || [], time: { today: times(dayKey(t)), week: times(dayKey(wk)) }, blocked: { today: (data.days[dayKey(t)] || {}).blocked || 0, week: Object.entries(data.days).reduce((a, [k, d]) => a + (k >= dayKey(wk) ? d.blocked || 0 : 0), 0) }, alerts: (data.alerts || []).slice(0, 50), opts: optsOf(), over: Object.keys(optsOf().limits).filter(isOver) };
+  return { since: data.since, today: range(dayKey(t)), week: range(dayKey(wk)), month, days, plan: { gb: data.plan.gb, day: data.plan.day, before, used: month.total + before * 2 ** 30, start, end: dayKey(cy.end), left }, track: { on: !data.paused, auto: true, error: '' }, home: false, computer: true, saveError, trip: trip(), trips: data.trips || [], time: { today: times(dayKey(t)), week: times(dayKey(wk)) }, blocked: { today: (data.days[dayKey(t)] || {}).blocked || 0, week: Object.entries(data.days).reduce((a, [k, d]) => a + (k >= dayKey(wk) ? d.blocked || 0 : 0), 0) }, alerts: (data.alerts || []).slice(0, 50), marks: data.marks || {}, pin: { on: !!data.pin, locked: locked() }, other: data.other || {}, opts: optsOf(), over: Object.keys(optsOf().limits).filter(isOver) };
 }
 /* ---------- الراوتر: قراءة بس، وعناوين شبكة البيت بس ---------- */
 const KIND = [['zyxel', /zyxel|zycoo|VMG\d{4}/i], ['mikrotik', /mikrotik|routeros|webfig/i], ['openwrt', /openwrt|\bluci\b/i], ['tplink', /tp-?link|archer/i], ['huawei', /huawei|EchoLife|\bHG\d{3}/i], ['zte', /\bzte\b|ZXHN/i], ['asus', /asuswrt|\basus\b/i], ['dlink', /d-?link/i], ['netgear', /netgear/i], ['tenda', /tenda/i]];
@@ -479,6 +513,7 @@ function restore(b) {
 }
 function site(what, b) {
   b = b && typeof b === 'object' ? b : {};
+  if (locked() && GUARDED.includes(what) && !(what === 'reset')) return { error: 'LOCKED' };
   if (what === 'track') { data.paused = b.on !== true; badge(); save(); }
   else if (what === 'opts') { if (!setOpts(b)) return { error: 'BAD_LIMIT' }; capAll(); shareAll(); return rules().then(shut).then(() => ({ data: report() })); }
   else if (what === 'reset') reset(b);
@@ -491,8 +526,8 @@ function site(what, b) {
   else if (what === 'hot') { // نت الموبايل: أقصى توفير بضغطة، والإعدادات القديمة محفوظة وبترجع زي ما كانت
     const o = optsOf(); if (b.on === true && !o.hot) data.opts = { ...o, hot: { quality: o.quality, video: o.video, images: o.images }, quality: 'medium', video: true, images: true }; else if (b.on !== true && o.hot) data.opts = { ...o, ...o.hot, hot: null };
     save(); capAll(); return rules().then(() => ({ data: report() }));
-  } else if (what === 'quality') { if (!QUALITY.includes(b.q)) return { error: 'BAD_LIMIT' }; data.opts = { ...optsOf(), quality: b.q }; save(); capAll(); }
-  else if (what === 'clear') { data = { ...blank(), opts: data.opts, net: data.net && { ...data.net, list: [], cur: null, since: Date.now() }, minutes: Date.now(), paused: data.paused, plan: { ...data.plan, before: 0 } }; log.m = {}; before = {}; told = {}; chrome.storage.session.set({ told }); rules(); save();
+  } else if (what === 'quality') { if (!QUALITY.includes(b.q)) return { error: 'BAD_LIMIT' }; const o = optsOf(); marks(o, { ...o, quality: b.q }); data.opts = { ...o, quality: b.q }; save(); capAll(); }
+  else if (what === 'clear') { data = { ...blank(), opts: data.opts, pin: data.pin, marks: data.marks, other: data.other, net: data.net && { ...data.net, list: [], cur: null, since: Date.now() }, minutes: Date.now(), paused: data.paused, plan: { ...data.plan, before: 0 } }; log.m = {}; before = {}; told = {}; chrome.storage.session.set({ told }); rules(); save();
     chrome.storage.local.get(null).then((a) => chrome.storage.local.remove(Object.keys(a).filter((k) => k.startsWith('m:') && k !== 'm:' + log.h))); }
   else if (what === 'plan') {
     const gb = Number(b.gb), day = Number(b.day), before = Number(b.before || 0);
@@ -506,11 +541,13 @@ function site(what, b) {
   else if (what === 'gateway') return findRouter().then((gateway) => ({ data: { gateway } }));
   else if (what === 'scan') return lanScan().then((data) => ({ data }));
   else if (what === 'testAlert') return chrome.notifications.create({ type: 'basic', iconUrl: '128.png', title: 'عدّاد', message: 'التنبيهات شغّالة.' }).then(() => chrome.notifications.getPermissionLevel()).then((l) => ({ data: { sent: l === 'granted' } }), () => ({ data: { sent: false } }));
+  else if (what === 'pin') return pin(b);
+  else if (what === 'device') return device(b);
   else if (what === 'tabs') return liveTabs().then((list) => ({ data: { list } }));
   else if (what === 'closeTab') return chrome.tabs.remove(Number(b.id)).then(() => ({ data: { ok: true } }), () => ({ error: 'ERROR' }));
   else if (what === 'goTab') return chrome.tabs.update(Number(b.id), { active: true }).then((t) => chrome.windows.update(t.windowId, { focused: true })).then(() => ({ data: { ok: true } }), () => ({ error: 'ERROR' }));
   else if (what === 'alertsClear') { data.alerts = []; save(); }
-  else if (what === 'backup') return { data: { addad: 1, at: Date.now(), data } };
+  else if (what === 'backup') return { data: { addad: 1, at: Date.now(), data: { ...data, pin: undefined, other: undefined } } };
   else if (what === 'restore') return restore(b);
   else if (what === 'export') return { data: { days: data.days } };
   else if (what) return { error: 'NOT_FOUND' };
