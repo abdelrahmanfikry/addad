@@ -29,7 +29,7 @@
   const sums = { call: [0, 0], chat: [0, 0], file: [0, 0] }; let liveTimer = 0;
   const live = () => { liveTimer = 0; for (const k in sums) { const [down, up] = sums[k]; if (down > 0 || up > 0) window.postMessage({ __addad: 'live', down, up, call: k === 'call' }, location.origin === 'null' ? '*' : location.origin); sums[k] = [0, 0]; } };
   const pass = (d, u, k) => { sums[k][0] += d; sums[k][1] += u; if (!liveTimer) liveTimer = setTimeout(live, 1000); };
-  const calls = new Map(); let poll = 0;
+  const calls = new Map(); let poll = 0, shareOff = false;
   async function read(pc, last) {
     const now = new Map(); let any = false;
     for (const x of (await pc.getStats()).values()) if (x.type === 'transport') { any = true; now.set(x.id, [x.bytesReceived || 0, x.bytesSent || 0]); }
@@ -40,7 +40,10 @@
     for (const [pc, last] of calls) { if (pc.connectionState === 'closed') calls.delete(pc); else read(pc, last).catch(() => {}); }
     if (!calls.size) { clearInterval(poll); poll = 0; }
   }
-  const watch = (name, seen) => quiet(() => { const C = window[name]; if (C) window[name] = new Proxy(C, { construct(t, a, n) { const o = Reflect.construct(t, a, n); quiet(() => seen(o)); return o; } }); });
+  /* المستخدم منع الموقع ده يرفع من خطه: الاتصالات الشغّالة بتتقفل، والجديدة بتتعمل من غير طريق توصل بيه لحد، فالصفحة مابتقعش */
+  addEventListener('message', (e) => { const d = e.data; if (e.source !== window || !d || d.__addad !== 'share') return; shareOff = d.off === true; if (shareOff) for (const [pc, last] of calls) read(pc, last).catch(() => {}).then(() => quiet(() => pc.close())); });
+  const noRoute = (o) => (shareOff ? { ...(o && typeof o === 'object' ? o : {}), iceServers: [], iceTransportPolicy: 'relay' } : o);
+  const watch = (name, seen) => quiet(() => { const C = window[name]; if (C) window[name] = new Proxy(C, { construct(t, a, n) { const o = Reflect.construct(t, name === 'RTCPeerConnection' && shareOff ? [noRoute(a[0]), ...a.slice(1)] : a, n); quiet(() => seen(o)); return o; } }); });
   const call = (pc) => { calls.set(pc, new Map()); if (!poll) poll = setInterval(tick, 3000); };
   watch('RTCPeerConnection', call);
   if (window.webkitRTCPeerConnection) quiet(() => { window.webkitRTCPeerConnection = window.RTCPeerConnection; });

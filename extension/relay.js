@@ -3,6 +3,9 @@
   'use strict';
   if (globalThis.addadRelay) return; globalThis.addadRelay = true;
   const send = (m) => { try { chrome.runtime.sendMessage(m).catch(() => {}); } catch (e) { /* الإضافة اتحدّثت والصفحة قديمة */ } };
+  // هل المستخدم منع الموقع ده يرفع من خطه؟ بنسأل أول ما الصفحة تفتح، ولو غيّر رأيه الإضافة بتقول
+  const share = (off) => window.postMessage({ __addad: 'share', off: off === true }, location.origin === 'null' ? '*' : location.origin);
+  try { chrome.runtime.sendMessage({ type: 'share' }).then((r) => { if (r && r.off) share(true); }, () => {}); chrome.runtime.onMessage.addListener((m) => { if (m && m.type === 'share') share(m.off); }); } catch (e) { /* صفحة قديمة */ }
   addEventListener('message', (e) => {
     const d = e.data; if (e.source !== window || !d || typeof d !== 'object') return;
     if (d.__addad === 'sizes' && Array.isArray(d.list)) send({ type: 'sizes', list: d.list.slice(0, 200) });

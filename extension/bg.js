@@ -64,7 +64,7 @@ async function between(list) {
   }) };
 }
 /* ---------- حدود المواقع والتوفير والتنبيهات ---------- */
-const optsOf = () => ({ limits: {}, video: false, images: false, spike: true, badge: true, quality: '', dayMb: 0, ...data.opts });
+const optsOf = () => ({ limits: {}, video: false, images: false, spike: true, badge: true, quality: '', dayMb: 0, noShare: [], ...data.opts });
 let told = {}; // اللي اتنبّه عليه، عشان التنبيه مايتكررش
 const todayOf = (site) => { const d = data.days[dayKey(Date.now())], n = d && Object.hasOwn(d.sites, site) ? d.sites[site] : [0, 0]; return n[0] + n[1]; };
 const isOver = (site) => { const l = optsOf().limits[site]; return !!l && l.free !== dayKey(Date.now()) && todayOf(site) >= l.mb * 2 ** 20; };
@@ -99,6 +99,17 @@ function watch(site) {
   if (sum < SPIKE || told['spike:' + site] > Date.now() - 6 * 36e5) return;
   chrome.tabs.query({ active: true }).then((l2) => { if (!l2.some((t) => tabs[t.id] === site) && once('spike:' + site, 6 * 36e5)) tell('سحب كبير في الخلفية', site + ' سحب ' + short(sum) + ' في آخر 10 دقايق وإنت مش فاتحه قدامك.'); });
 }
+/* رفع من خطك وإنت بتتفرج: مواقع بث بتخلّي جهازك يبعت الفيديو لناس تانية. المكالمات العادية مش داخلة */
+const MEET = ['meet.google.com', 'teams.microsoft.com', 'teams.live.com', 'teams.cloud.microsoft', 'zoom.us', 'whatsapp.com', 'messenger.com', 'facebook.com', 'discord.com', 'slack.com', 'webex.com', 'telegram.org', 'instagram.com', 'claude.ai', 'chatgpt.com'];
+const SHARE = 60 * 2 ** 20;
+function shared(site, down, up) {
+  if (data.paused || !site || MEET.includes(site) || !(up > 0)) return; const day = dayKey(Date.now()), d = data.days[day]; if (!d) return;
+  d.share = d.share || {}; const x = Object.hasOwn(d.share, site) ? d.share[site] : (d.share[site] = [0, 0]); x[0] += Math.round(down); x[1] += Math.round(up);
+  if (x[1] < SHARE || x[1] < x[0] || optsOf().noShare.includes(site) || !once('share:' + day + site, 864e5)) return;
+  tell('موقع بيرفع من خطك', site + ' رفع ' + short(x[1]) + ' من النت بتاعك. تقدر توقفه من عدّاد.'); banner(site, site + ' رفع ' + short(x[1]) + ' من خطك لناس تانية. وقّفه من «عدّاد».');
+}
+const shareOffFor = (url) => isPage(url) && optsOf().noShare.includes(pageSite(hostOf(url)));
+async function shareAll() { for (const t of await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] })) chrome.tabs.sendMessage(t.id, { type: 'share', off: shareOffFor(t.url) }).catch(() => {}); }
 function badge() {
   if (data.rulesDay !== dayKey(Date.now())) rules(); // يوم جديد أو الساعة اتعدّلت
   const d = data.days[dayKey(Date.now())], z = trip(), t = z ? [z.down, z.up] : d ? total(d) : [0, 0], o = optsOf();
@@ -145,7 +156,7 @@ const capTab = (t) => chrome.scripting.executeScript({ target: { tabId: t.id }, 
 const capAll = () => chrome.tabs.query({ url: '*://*.youtube.com/*' }).then((l) => l.forEach(capTab));
 chrome.tabs.onUpdated.addListener((id, x, t) => { if (x.status && isYouTube(t.url)) ready.then(() => { if (optsOf().quality) capTab(t); }); });
 function setOpts(b) {
-  const o = optsOf(), n = { limits: {}, video: b.video === true, images: b.images === true, spike: b.spike === true, badge: b.badge === true, quality: QUALITY.includes(b.quality) ? b.quality : '', dayMb: b.dayMb === undefined ? o.dayMb : Number(b.dayMb) }, l = Object.entries(b.limits && typeof b.limits === 'object' ? b.limits : {});
+  const o = optsOf(), n = { limits: {}, video: b.video === true, images: b.images === true, spike: b.spike === true, badge: b.badge === true, quality: QUALITY.includes(b.quality) ? b.quality : '', dayMb: b.dayMb === undefined ? o.dayMb : Number(b.dayMb), noShare: Array.isArray(b.noShare) ? [...new Set(b.noShare.map((x) => pageSite(String(x))))].filter((x) => /^[a-z0-9.-]{3,253}$/.test(x) && x.includes('.')).slice(0, 100) : o.noShare }, l = Object.entries(b.limits && typeof b.limits === 'object' ? b.limits : {});
   if (l.length > 50 || !(n.dayMb >= 0 && n.dayMb <= 1e6)) return false;
   if (n.dayMb !== o.dayMb) for (const k of Object.keys(told)) if (/^day\d+:/.test(k)) delete told[k];
   for (const [name, v] of l) { const site = pageSite(name); if (site === HOME || !/^[a-z0-9.-]{3,253}$/.test(site) || !site.includes('.') || !v || !(v.mb >= 1 && v.mb <= 1e6)) return false; n.limits[site] = { mb: Number(v.mb), block: v.block === true, free: v.free === true ? dayKey(Date.now()) : (o.limits[site] || {}).free || '' }; if (v.free === false) n.limits[site].free = ''; }
@@ -279,7 +290,7 @@ function mediaAdd(m) { const b = m.part * (m.whole || 0) - m.got; if (b > 0 && m
 
 /* ---------- الرسايل ---------- */
 function measured(m, tab, page) {
-  if (m.type === 'live') { const ok = (n) => Number.isFinite(n) && n >= 0 && n < 2 ** 30; if (ok(m.down) && ok(m.up)) add(isPage(page) ? pageSite(hostOf(page)) : tabs[tab], m.down, m.up, false, m.call ? 'call' : 'page'); return; }
+  if (m.type === 'live') { const ok = (n) => Number.isFinite(n) && n >= 0 && n < 2 ** 30; if (ok(m.down) && ok(m.up)) { const s = isPage(page) ? pageSite(hostOf(page)) : tabs[tab]; add(s, m.down, m.up, false, m.call ? 'call' : 'page'); if (m.call) shared(s, m.down, m.up); } return; }
   if (m.type === 'media') {
     if (!(m.part >= 0 && m.part <= 1)) return;
     const x = seen(keyOf(tab, m.url), 0, 0); x.part = Math.max(x.part, m.part); return mediaAdd(x);
@@ -395,7 +406,7 @@ async function netSet(b) {
 function site(what, b) {
   b = b && typeof b === 'object' ? b : {};
   if (what === 'track') { data.paused = b.on !== true; badge(); save(); }
-  else if (what === 'opts') { if (!setOpts(b)) return { error: 'BAD_LIMIT' }; capAll(); return rules().then(shut).then(() => ({ data: report() })); }
+  else if (what === 'opts') { if (!setOpts(b)) return { error: 'BAD_LIMIT' }; capAll(); shareAll(); return rules().then(shut).then(() => ({ data: report() })); }
   else if (what === 'reset') reset(b);
   else if (what === 'one') { // الموقع المفتوح قدامك، لنافذة الأيقونة
     const s = isPage(b.url) ? pageSite(hostOf(b.url)) : ''; return { data: s && s !== HOME && s.includes('.') ? { site: s, used: todayOf(s), limit: optsOf().limits[s] || null } : { site: '' } };
@@ -426,6 +437,7 @@ chrome.runtime.onMessage.addListener((m, from, reply) => {
   if (!m || from.id !== chrome.runtime.id) return;
   if (m.type === 'popup') { if (from.url !== chrome.runtime.getURL('popup.html') || !['', 'net', 'track', 'reset', 'quality', 'one', 'limit'].includes(m.what)) return; ready.then(() => site(m.what, m.body)).then(reply); return true; }
   if (!from.tab) return;
+  if (m.type === 'share') { ready.then(() => reply({ off: shareOffFor(from.tab.url) })); return true; }
   if (m.type === 'site') { if (from.frameId !== 0 || !SITES.some((x) => String(from.url).startsWith(x))) return; ready.then(() => site(m.what, m.body)).then(reply); return true; }
   ready.then(() => measured(m, from.tab.id, (from.frameId && m.type === 'live' && !m.call && isPage(from.url) ? from.url : from.tab.url || from.url) || ''));
 });
