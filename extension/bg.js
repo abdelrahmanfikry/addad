@@ -85,8 +85,8 @@ async function pulse() {
   if (c && now > c.t) { // فجوة أكبر من دقيقتين = الجهاز كان نايم
     const s = Math.min(now - c.t, 12e4) / 1000, day = dayKey(now), d = data.days[day] || (data.days[day] = { sites: {} }); d.time = d.time || {}; d.time[c.site] = (Object.hasOwn(d.time, c.site) ? d.time[c.site] : 0) + s; save();
     const m = optsOf().tlimits[c.site], left = m ? m * 60 - d.time[c.site] : 0;
-    if (m && left <= 0) { if (once('time:' + day + c.site, 864e5)) { tell('عدّاد: ' + c.site, 'خلّصت وقته النهارده (' + m + ' دقيقة). اتقفل لحد بكرة.'); await rules(); await shut(); } }
-    else if (m > 10 && left <= 300 && once('timenear:' + day + c.site, 864e5)) { tell('عدّاد: ' + c.site, 'فاضل 5 دقايق من وقته النهارده.'); banner(c.site, 'فاضل 5 دقايق من وقت ' + c.site + ' النهارده.'); }
+    if (m && left <= 0) { if (once('time:' + day + c.site, 864e5)) { tell('عدّاد: ' + c.site, 'خلّصت وقته النهارده (' + m + ' دقيقة). اتقفل لحد بكرة.', 'time:' + c.site); await rules(); await shut(); } }
+    else if (m > 10 && left <= 300 && once('timenear:' + day + c.site, 864e5)) { tell('عدّاد: ' + c.site, 'فاضل 5 دقايق من وقته النهارده.', 'time:' + c.site); }
   }
   const site = await where().catch(() => ''); cur = site ? { site, t: Date.now() } : null; chrome.storage.session.set({ cur });
 }
@@ -109,16 +109,42 @@ const blockOf = (site) => { const o = optsOf(), l = o.limits[site]; return site 
 let focusWas = null;
 const focusAlarm = () => (optsOf().focus.on ? chrome.alarms.create('focus', { periodInMinutes: 1, when: Date.now() + 1000 }) : chrome.alarms.clear('focus'));
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'focus') ready.then(() => { const n = focusNow(); if (n !== focusWas) { focusWas = n; return rules().then(shut); } }); });
-function tell(title, message) { data.alerts = [{ t: Date.now(), title, text: message }, ...(data.alerts || [])].slice(0, 100); save(); chrome.notifications.create({ type: 'basic', iconUrl: '128.png', title, message }).catch(() => {}); }
-/* رسالة جوه الصفحة نفسها، عشان توصل حتى لو إشعارات ويندوز مقفولة */
-async function banner(site, text) {
-  for (const t of await chrome.tabs.query({ active: true })) if (tabs[t.id] === site || isPage(t.url)) chrome.scripting.executeScript({ target: { tabId: t.id }, args: [text], func: (msg) => {
-    const old = document.getElementById('addad-note'); if (old) old.remove();
-    const d = document.createElement('div'); d.id = 'addad-note'; d.setAttribute('role', 'alert'); d.dir = 'rtl'; d.textContent = 'عدّاد: ' + msg;
-    d.style.cssText = 'all:initial;position:fixed;z-index:2147483647;top:16px;left:50%;transform:translateX(-50%);max-width:90vw;box-sizing:border-box;background:#0d2240;color:#fff;border:2px solid #d8232f;border-radius:12px;padding:14px 20px;font:600 17px/1.6 Segoe UI,Tahoma,sans-serif;direction:rtl;cursor:pointer';
-    d.onclick = () => d.remove(); (document.fullscreenElement && !/^(VIDEO|IFRAME)$/.test(document.fullscreenElement.tagName) ? document.fullscreenElement : document.documentElement).append(d); setTimeout(() => d.remove(), 12000);
-  } }).catch(() => {});
+/* التنبيه بيفضل موجود لحد ما صاحبه يقفله: في إشعار ويندوز، وفي الصفحة المفتوحة، وفي نافذة الأيقونة. قفله في مكان بيقفله في الباقي */
+const notes = () => (data.notes || []).filter((x) => !x.day || x.day === dayKey(Date.now())); // «النهارده» مالهاش معنى بكرة، وهي محفوظة في السجل
+function tell(title, message, about, quiet) {
+  const t = Date.now(), n = { id: 'n' + t + Math.random().toString(36).slice(2, 7), t, title, text: message, about: about || '', day: about ? dayKey(t) : '' };
+  if (!quiet) data.alerts = [{ t, title, text: message }, ...(data.alerts || [])].slice(0, 100);
+  const old = notes().filter((x) => x.title === title), rest = notes().filter((x) => x.title !== title); data.notes = [n, ...rest].slice(0, 10); save(); badge(); cards();
+  for (const x of old) chrome.notifications.clear(x.id).catch(() => {});
+  return chrome.notifications.create(n.id, { type: 'basic', iconUrl: '128.png', title, message, requireInteraction: true, priority: 2, buttons: [{ title: 'تمام' }, { title: 'افتح عدّاد' }] }).catch(() => {});
 }
+function dismiss(f) {
+  const l = notes(), out = l.filter(f); if (!out.length) return; data.notes = l.filter((x) => !out.includes(x)); save(); badge(); cards(true); for (const x of out) chrome.notifications.clear(x.id).catch(() => {});
+}
+async function openSite() { const [t] = await chrome.tabs.query({ url: SITE + '*' }); if (!t) return chrome.tabs.create({ url: SITE }); await chrome.tabs.update(t.id, { active: true }); return chrome.windows.update(t.windowId, { focused: true }); }
+chrome.notifications.onButtonClicked.addListener((id, i) => ready.then(() => { dismiss((x) => x.id === id); if (i === 1) return openSite(); }).catch(() => {}));
+chrome.notifications.onClicked.addListener((id) => ready.then(() => { dismiss((x) => x.id === id); return openSite(); }).catch(() => {}));
+chrome.notifications.onClosed.addListener((id, user) => { if (user) ready.then(() => dismiss((x) => x.id === id)); });
+/* الكارت جوه الصفحة: متقفّل عليه، فالموقع نفسه مايقدرش يقرا اللي مكتوب فيه */
+const card = (id) => chrome.scripting.executeScript({ target: { tabId: id }, args: [notes().slice(0, 3).map((x) => ({ id: x.id, title: x.title, text: x.text })), notes().length], func: (l, all) => {
+  if (location.hostname === 'abdelrahmanfikry.github.io' && location.pathname.startsWith('/addad')) return; // موقع عدّاد بيعرضها جوه صفحته
+  const G = globalThis, sig = JSON.stringify([l, all]); if (G.addadCard && G.addadCard.sig === sig && G.addadCard.host.isConnected) return; if (G.addadCard) { G.addadCard.host.remove(); G.addadCard = null; } if (!l.length) return;
+  const host = document.createElement('div'), root = host.attachShadow({ mode: 'closed' }), mk = (tag, css, text) => { const e = document.createElement(tag); e.style.cssText = css; if (text) e.textContent = text; return e; }, F = '"Segoe UI",Tahoma,sans-serif', send = (m) => { try { chrome.runtime.sendMessage(m).catch(() => {}); } catch (e) { /* الإضافة اتحدّثت */ } };
+  host.style.cssText = 'all:initial!important;position:fixed!important;z-index:2147483647!important;top:16px!important;right:16px!important;width:min(380px,calc(100vw - 32px))!important;display:block!important';
+  const box = mk('div', 'display:grid;gap:10px;direction:rtl'); box.setAttribute('role', 'alert'); root.append(box); const st = document.createElement('style'); st.textContent = 'button:hover{background:#ffffff26!important}button:focus-visible{outline:3px solid #8fc6fb}'; root.append(st);
+  for (const n of l) {
+    const c = mk('div', 'background:#0d2240;color:#fff;border:2px solid #e0343f;border-radius:14px;padding:12px 16px 14px;box-shadow:0 10px 34px #0008;font:400 16px/1.6 ' + F), top = mk('div', 'display:flex;align-items:center;gap:10px'), x = mk('button', 'all:unset;box-sizing:border-box;width:44px;height:44px;margin:-6px 0 -4px -8px;border-radius:10px;cursor:pointer;display:grid;place-items:center;font:400 26px/1 ' + F, '×'), b = mk('button', 'all:unset;box-sizing:border-box;margin-top:10px;min-height:44px;padding:6px 16px;border:1.5px solid #ffffff80;border-radius:10px;cursor:pointer;font:600 15px/1.6 ' + F, 'افتح عدّاد');
+    x.setAttribute('aria-label', 'اقفل التنبيه'); x.dataset.x = n.id; const h = mk('b', 'flex:1;min-width:0;font:700 17px/1.5 ' + F + ';overflow-wrap:anywhere', n.title); top.append(h, x);
+    x.onclick = (e) => { if (!e.isTrusted) return; c.remove(); if (!box.querySelector('[data-x]')) host.remove(); send({ type: 'seen', id: n.id }); }; b.onclick = (e) => { if (!e.isTrusted) return; c.remove(); send({ type: 'seen', id: n.id, open: true }); };
+    c.append(top, mk('div', 'overflow-wrap:anywhere', n.text), b); box.append(c);
+  }
+  if (all > l.length) box.append(mk('div', 'background:#0d2240;color:#fff;border-radius:10px;padding:8px 16px;font:400 14px/1.6 ' + F, 'وكمان ' + (all - l.length) + ' في أيقونة عدّاد'));
+  const put = () => { const f = document.fullscreenElement; (f && !/^(VIDEO|IFRAME)$/.test(f.tagName) ? f : document.documentElement).append(host); }; put(); G.addadCard = { host, box, sig, put };
+  if (!G.addadFull) { G.addadFull = true; document.addEventListener('fullscreenchange', () => { if (G.addadCard && G.addadCard.host.isConnected) G.addadCard.put(); }); }
+} }).catch(() => {});
+async function cards(every) { for (const t of await chrome.tabs.query(every ? { url: ['http://*/*', 'https://*/*'] } : { active: true, url: ['http://*/*', 'https://*/*'] })) card(t.id); }
+chrome.tabs.onActivated.addListener((x) => ready.then(() => { if ((data.notes || []).length) card(x.tabId); }));
+chrome.tabs.onUpdated.addListener((id, x, t) => { if (x.status === 'complete' && t.active && isPage(t.url)) ready.then(() => { if (notes().length) card(id); }); });
 /* وصل للحد ومطلوب يتقفل: التابات المفتوحة منه بتتنقل لصفحة الحد على طول، فالفيديو الشغّال بيقف */
 async function shut() {
   for (const t of await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] })) { const x = pageSite(hostOf(t.url)), why = blockOf(x); if (why) chrome.tabs.update(t.id, { url: SITE + '?' + why + '=' + encodeURIComponent(x) }).catch(() => {}); }
@@ -128,11 +154,11 @@ const short = (b) => (b >= 2 ** 30 ? (b / 2 ** 30).toFixed(b < 10 * 2 ** 30 ? 1 
 const SPIKE = 500 * 2 ** 20;
 function watch(site) {
   const o = optsOf(), l0 = o.limits[site], l = l0 && l0.free !== dayKey(Date.now()) ? l0 : null, used = l ? todayOf(site) : 0, day = dayKey(Date.now());
-  if (l && used >= l.mb * 2 ** 20) { if (once('full:' + day + site, 864e5)) { tell('عدّاد: ' + site, 'وصل للحد اللي حددته النهارده (' + short(l.mb * 2 ** 20) + ').' + (l.block ? ' اتقفل لحد بكرة.' : '')); if (l.block) rules().then(shut); else banner(site, site + ' وصل للحد اللي حددته النهارده.'); } }
-  else if (l && used >= l.mb * 2 ** 20 * .8 && once('near:' + day + site, 864e5)) { tell('عدّاد: ' + site, 'استهلك 80% من الحد بتاع النهارده.'); banner(site, site + ' استهلك 80% من الحد بتاع النهارده.'); }
+  if (l && used >= l.mb * 2 ** 20) { if (once('full:' + day + site, 864e5)) { tell('عدّاد: ' + site, 'وصل للحد اللي حددته النهارده (' + short(l.mb * 2 ** 20) + ').' + (l.block ? ' اتقفل لحد بكرة.' : ''), 'limit:' + site); if (l.block) rules().then(shut); } }
+  else if (l && used >= l.mb * 2 ** 20 * .8 && once('near:' + day + site, 864e5)) { tell('عدّاد: ' + site, 'استهلك 80% من الحد بتاع النهارده (' + short(l.mb * 2 ** 20) + ').', 'limit:' + site); }
   if (o.dayMb) { // حد لليوم كله: تنبيه بس، مابيقفلش النت
     const d = data.days[day], t = d ? total(d) : [0, 0], all = t[0] + t[1], cap = o.dayMb * 2 ** 20, step = all >= cap ? 100 : all >= cap * .8 ? 80 : 0;
-    if (step && once('day' + step + ':' + day, 864e5)) { const m = step === 100 ? 'وصلت لحد اليوم كله (' + short(cap) + ').' : 'استهلكت 80% من حد اليوم كله (' + short(cap) + ').'; tell('عدّاد', m); banner('', m); }
+    if (step && once('day' + step + ':' + day, 864e5)) { const m = step === 100 ? 'وصلت لحد اليوم كله (' + short(cap) + ').' : 'استهلكت 80% من حد اليوم كله (' + short(cap) + ').'; tell('حد اليوم كله', m, 'day'); }
   }
   if (!o.spike) return;
   const m = Math.floor(Date.now() / 6e4) % 60; let sum = 0; for (let i = m - 9; i <= m; i++) { const x = i < 0 ? before[i + 60] : log.m[i]; sum += x && Object.hasOwn(x, site) ? x[site] : 0; }
@@ -146,12 +172,13 @@ function shared(site, down, up) {
   if (data.paused || !site || MEET.includes(site) || !(up > 0)) return; const day = dayKey(Date.now()), d = data.days[day]; if (!d) return;
   d.share = d.share || {}; const x = Object.hasOwn(d.share, site) ? d.share[site] : (d.share[site] = [0, 0]); x[0] += Math.round(down); x[1] += Math.round(up);
   if (x[1] < SHARE || x[1] < x[0] || optsOf().noShare.includes(site) || !once('share:' + day + site, 864e5)) return;
-  tell('موقع بيرفع من خطك', site + ' رفع ' + short(x[1]) + ' من النت بتاعك. تقدر توقفه من عدّاد.'); banner(site, site + ' رفع ' + short(x[1]) + ' من خطك لناس تانية. وقّفه من «عدّاد».');
+  tell('موقع بيرفع من خطك', site + ' رفع ' + short(x[1]) + ' من النت بتاعك. تقدر توقفه من عدّاد.');
 }
 const shareOffFor = (url) => isPage(url) && optsOf().noShare.includes(pageSite(hostOf(url)));
 async function shareAll() { for (const t of await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] })) chrome.tabs.sendMessage(t.id, { type: 'share', off: shareOffFor(t.url) }).catch(() => {}); }
 function badge() {
   if (data.rulesDay !== dayKey(Date.now())) rules(); // يوم جديد أو الساعة اتعدّلت
+  const wait = notes().length; if (wait && !data.paused) { chrome.action.setBadgeBackgroundColor({ color: '#c4242c' }); if (chrome.action.setBadgeTextColor) chrome.action.setBadgeTextColor({ color: '#ffffff' }); return chrome.action.setBadgeText({ text: wait + '!' }); }
   const d = data.days[dayKey(Date.now())], z = trip(), t = z ? [z.down, z.up] : d ? total(d) : [0, 0], o = optsOf();
   chrome.action.setBadgeBackgroundColor({ color: data.paused ? '#c4242c' : '#0f5fae' }); if (chrome.action.setBadgeTextColor) chrome.action.setBadgeTextColor({ color: '#ffffff' });
   chrome.action.setBadgeText({ text: data.paused ? 'واقف' : o.badge && (z || t[0] + t[1] >= 2 ** 20) ? short(t[0] + t[1]) : '' });
@@ -248,7 +275,7 @@ function setOpts(b) {
   if (l.length > 50 || !(n.dayMb >= 0 && n.dayMb <= 1e6)) return false;
   if (n.dayMb !== o.dayMb) for (const k of Object.keys(told)) if (/^day\d+:/.test(k)) delete told[k];
   for (const [name, v] of l) { const site = pageSite(name); if (site === HOME || !/^[a-z0-9.-]{3,253}$/.test(site) || !site.includes('.') || !v || !(v.mb >= 1 && v.mb <= 1e6)) return false; n.limits[site] = { mb: Number(v.mb), block: v.block === true, free: v.free === true ? dayKey(Date.now()) : (o.limits[site] || {}).free || '' }; if (v.free === false) n.limits[site].free = ''; }
-  marks(o, n); data.opts = n; for (const k of Object.keys(told)) { const m = /^(?:full|near):.{10}(.+)$/.exec(k); if (m && JSON.stringify(o.limits[m[1]]) !== JSON.stringify(n.limits[m[1]])) delete told[k]; } chrome.storage.session.set({ told }); save(); badge(); for (const k of Object.keys(told)) if (/^tim/.test(k) && JSON.stringify(o.tlimits) !== JSON.stringify(n.tlimits)) delete told[k]; focusWas = focusNow(); focusAlarm(); pulse(); return true;
+  marks(o, n); data.opts = n; dismiss((x) => (x.about === 'day' && o.dayMb !== n.dayMb) || (x.about.startsWith('limit:') && JSON.stringify(o.limits[x.about.slice(6)]) !== JSON.stringify(n.limits[x.about.slice(6)])) || (x.about.startsWith('time:') && o.tlimits[x.about.slice(5)] !== n.tlimits[x.about.slice(5)])); for (const k of Object.keys(told)) { const m = /^(?:full|near):.{10}(.+)$/.exec(k); if (m && JSON.stringify(o.limits[m[1]]) !== JSON.stringify(n.limits[m[1]])) delete told[k]; } chrome.storage.session.set({ told }); save(); badge(); for (const k of Object.keys(told)) if (/^tim/.test(k) && JSON.stringify(o.tlimits) !== JSON.stringify(n.tlimits)) delete told[k]; focusWas = focusNow(); focusAlarm(); pulse(); return true;
 }
 const ready = Promise.all([chrome.storage.local.get(['data', 'm:' + log.h, 'm:' + (log.h - 1)]), chrome.storage.session.get(['tabs', 'told', 'cur', 'openTill', 'tries'])]).then(([a, b]) => { if (a.data && a.data.v === 1) data = a.data; log.m = a['m:' + log.h] || {}; before = a['m:' + (log.h - 1)] || {}; if (!data.minutes) { data.minutes = Date.now(); save(); } if (b.tabs) tabs = b.tabs; if (b.told) told = b.told; if (b.cur) cur = b.cur; if (b.openTill) openTill = b.openTill; if (b.tries) tries = b.tries; })
   .then(() => chrome.tabs.query({})).then((l) => { for (const t of l) if (!tabs[t.id]) setTab(t.id, t.url); });
@@ -436,7 +463,7 @@ function report() {
   const days = []; for (const d = new Date(cy.start); dayKey(d) <= dayKey(t); d.setDate(d.getDate() + 1)) { const k = dayKey(d), x = data.days[k]; days.push({ d: k, total: x ? total(x)[0] + total(x)[1] : 0, home: null }); }
   let left = 0; for (const d = new Date(new Date(t).setHours(0, 0, 0, 0)); d < cy.end; d.setDate(d.getDate() + 1)) left++;
   const before = data.plan.beforeCycle === start ? data.plan.before : 0, month = range(start);
-  return { since: data.since, today: range(dayKey(t)), week: range(dayKey(wk)), month, days, plan: { gb: data.plan.gb, day: data.plan.day, before, used: month.total + before * 2 ** 30, start, end: dayKey(cy.end), left }, track: { on: !data.paused, auto: true, error: '' }, home: false, computer: true, saveError, trip: trip(), trips: data.trips || [], time: { today: times(dayKey(t)), week: times(dayKey(wk)) }, blocked: { today: (data.days[dayKey(t)] || {}).blocked || 0, week: Object.entries(data.days).reduce((a, [k, d]) => a + (k >= dayKey(wk) ? d.blocked || 0 : 0), 0) }, alerts: (data.alerts || []).slice(0, 50), marks: data.marks || {}, pin: { on: !!data.pin, locked: locked() }, other: data.other || {}, opts: optsOf(), over: Object.keys(optsOf().limits).filter(isOver) };
+  return { since: data.since, today: range(dayKey(t)), week: range(dayKey(wk)), month, days, plan: { gb: data.plan.gb, day: data.plan.day, before, used: month.total + before * 2 ** 30, start, end: dayKey(cy.end), left }, track: { on: !data.paused, auto: true, error: '' }, home: false, computer: true, saveError, trip: trip(), trips: data.trips || [], time: { today: times(dayKey(t)), week: times(dayKey(wk)) }, blocked: { today: (data.days[dayKey(t)] || {}).blocked || 0, week: Object.entries(data.days).reduce((a, [k, d]) => a + (k >= dayKey(wk) ? d.blocked || 0 : 0), 0) }, alerts: (data.alerts || []).slice(0, 50), notes: notes(), marks: data.marks || {}, pin: { on: !!data.pin, locked: locked() }, other: data.other || {}, opts: optsOf(), over: Object.keys(optsOf().limits).filter(isOver) };
 }
 /* ---------- الراوتر: قراءة بس، وعناوين شبكة البيت بس ---------- */
 const KIND = [['zyxel', /zyxel|zycoo|VMG\d{4}/i], ['mikrotik', /mikrotik|routeros|webfig/i], ['openwrt', /openwrt|\bluci\b/i], ['tplink', /tp-?link|archer/i], ['huawei', /huawei|EchoLife|\bHG\d{3}/i], ['zte', /\bzte\b|ZXHN/i], ['asus', /asuswrt|\basus\b/i], ['dlink', /d-?link/i], ['netgear', /netgear/i], ['tenda', /tenda/i]];
@@ -540,14 +567,15 @@ function site(what, b) {
   else if (what === 'net') return netSet(b).then((x) => ({ data: x }));
   else if (what === 'gateway') return findRouter().then((gateway) => ({ data: { gateway } }));
   else if (what === 'scan') return lanScan().then((data) => ({ data }));
-  else if (what === 'testAlert') return chrome.notifications.create({ type: 'basic', iconUrl: '128.png', title: 'عدّاد', message: 'التنبيهات شغّالة.' }).then(() => chrome.notifications.getPermissionLevel()).then((l) => ({ data: { sent: l === 'granted' } }), () => ({ data: { sent: false } }));
+  else if (what === 'seen') { const id = String(b.id || ''); dismiss((x) => id === 'all' || x.id === id); }
+  else if (what === 'testAlert') return tell('تنبيه تجريبي', 'التنبيه هيفضل قدامك كده لحد ما تقفله من ×.', '', true).then(() => chrome.notifications.getPermissionLevel()).then((l) => ({ data: { sent: l === 'granted' } }), () => ({ data: { sent: false } }));
   else if (what === 'pin') return pin(b);
   else if (what === 'device') return device(b);
   else if (what === 'tabs') return liveTabs().then((list) => ({ data: { list } }));
   else if (what === 'closeTab') return chrome.tabs.remove(Number(b.id)).then(() => ({ data: { ok: true } }), () => ({ error: 'ERROR' }));
   else if (what === 'goTab') return chrome.tabs.update(Number(b.id), { active: true }).then((t) => chrome.windows.update(t.windowId, { focused: true })).then(() => ({ data: { ok: true } }), () => ({ error: 'ERROR' }));
   else if (what === 'alertsClear') { data.alerts = []; save(); }
-  else if (what === 'backup') return { data: { addad: 1, at: Date.now(), data: { ...data, pin: undefined, other: undefined } } };
+  else if (what === 'backup') return { data: { addad: 1, at: Date.now(), data: { ...data, pin: undefined, other: undefined, notes: undefined } } };
   else if (what === 'restore') return restore(b);
   else if (what === 'export') return { data: { days: data.days } };
   else if (what) return { error: 'NOT_FOUND' };
@@ -555,8 +583,9 @@ function site(what, b) {
 }
 chrome.runtime.onMessage.addListener((m, from, reply) => {
   if (!m || from.id !== chrome.runtime.id) return;
-  if (m.type === 'popup') { if (from.url !== chrome.runtime.getURL('popup.html') || !['', 'net', 'track', 'reset', 'quality', 'one', 'limit', 'hot'].includes(m.what)) return; ready.then(() => site(m.what, m.body)).then(reply); return true; }
+  if (m.type === 'popup') { if (from.url !== chrome.runtime.getURL('popup.html') || !['', 'net', 'track', 'reset', 'quality', 'one', 'limit', 'hot', 'seen'].includes(m.what)) return; ready.then(() => site(m.what, m.body)).then(reply); return true; }
   if (!from.tab) return;
+  if (m.type === 'seen') { ready.then(() => { dismiss((x) => x.id === m.id); if (m.open === true) return openSite(); }).catch(() => {}); return; }
   if (m.type === 'share') { ready.then(() => reply({ off: shareOffFor(from.tab.url) })); return true; }
   if (m.type === 'site') { if (from.frameId !== 0 || !SITES.some((x) => String(from.url).startsWith(x))) return; ready.then(() => site(m.what, m.body)).then(reply); return true; }
   ready.then(() => measured(m, from.tab.id, (from.frameId && m.type === 'live' && !m.call && isPage(from.url) ? from.url : from.tab.url || from.url) || ''));
