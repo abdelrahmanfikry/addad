@@ -1,0 +1,3 @@
+fake.json: from The Block List Project (phishing list), MIT, https://github.com/blocklistproject/Lists
+mine.json: from NoCoin, MIT, Copyright (c) 2017 Hosh, https://github.com/hoshsadiq/adblock-nocoin-list
+Both were trimmed and converted by tools/build_safe.py.
