@@ -2,18 +2,20 @@
   "manifest_version": 3,
   "name": "عدّاد: كل موقع سحب كام",
   "description": "بيعدّ كل موقع سحب كام من النت في المتصفح ده، والأرقام بتظهر في موقع عدّاد وبتفضل على جهازك.",
-  "version": "1.18.0",
+  "version": "1.19.0",
   "minimum_chrome_version": "111",
   "permissions": ["webRequest", "storage", "unlimitedStorage", "downloads", "notifications", "alarms", "scripting", "idle", "declarativeNetRequestWithHostAccess"],
   "host_permissions": ["http://*/*", "https://*/*"],
   "background": { "service_worker": "bg.js" },
   "action": { "default_title": "عدّاد", "default_popup": "popup.html" },
   "icons": { "16": "16.png", "48": "48.png", "128": "128.png" },
-  "web_accessible_resources": [{ "resources": ["ima.js"], "matches": ["<all_urls>"] }],
+  "web_accessible_resources": [{ "resources": ["ima.js", "stop.html", "stop.js"], "matches": ["<all_urls>"] }],
   "declarative_net_request": { "rule_resources": [
     { "id": "ads", "enabled": false, "path": "ads/net.json" },
     { "id": "adsMore", "enabled": false, "path": "ads/more.json" },
-    { "id": "adsHard", "enabled": false, "path": "ads/first.json" }
+    { "id": "adsHard", "enabled": false, "path": "ads/first.json" },
+    { "id": "fake", "enabled": false, "path": "safe/fake.json" },
+    { "id": "mine", "enabled": false, "path": "safe/mine.json" }
   ] },
   "content_scripts": [
     { "matches": ["http://*/*", "https://*/*"], "js": ["measure.js"], "all_frames": true, "run_at": "document_start", "world": "MAIN" },

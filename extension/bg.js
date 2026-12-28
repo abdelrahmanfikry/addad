@@ -1,3 +1,4 @@
+importScripts('fake.js');
 /* عدّاد: بيعدّ حجم اللي نزل واترفع لكل موقع. المحفوظ: اسم الموقع وعدد البايتات لكل يوم، على الجهاز بس.
  * الموقع = الصفحة اللي إنت فاتحها، مش السيرفر: فيديو من googlevideo.com جوه يوتيوب بيتحسب على youtube.com. */
 'use strict';
@@ -65,7 +66,7 @@ async function between(list) {
 }
 /* ---------- حدود المواقع والتوفير والتنبيهات ---------- */
 const FOCUS = { on: false, sites: [], a: '10:00', z: '18:00', days: [0, 1, 2, 3, 4] };
-const optsOf = () => ({ limits: {}, video: false, images: false, spike: true, badge: true, quality: '', dayMb: 0, noShare: [], guard: true, shareOk: [], focus: FOCUS, hot: null, bgLow: false, ads: false, adsHard: false, adsOk: [], timeOn: true, tlimits: {}, ...data.opts });
+const optsOf = () => ({ limits: {}, video: false, images: false, spike: true, badge: true, quality: '', dayMb: 0, noShare: [], guard: true, safe: { fake: true, pass: true, files: true, links: true }, shareOk: [], focus: FOCUS, hot: null, bgLow: false, ads: false, adsHard: false, adsOk: [], timeOn: true, tlimits: {}, ...data.opts });
 let told = {}; // اللي اتنبّه عليه، عشان التنبيه مايتكررش
 const todayOf = (site) => { const d = data.days[dayKey(Date.now())], n = d && Object.hasOwn(d.sites, site) ? d.sites[site] : [0, 0]; return n[0] + n[1]; };
 const isOver = (site) => { const l = optsOf().limits[site]; return !!l && l.free !== dayKey(Date.now()) && todayOf(site) >= l.mb * 2 ** 20; };
@@ -258,6 +259,40 @@ function shared(site, down, up) {
 }
 const shareOffFor = (url) => isPage(url) && optsOf().noShare.includes(pageSite(hostOf(url)));
 const guardFor = (url) => { const s = isPage(url) ? pageSite(hostOf(url)) : ''; return !!s && s !== HOME && optsOf().guard && !MEET.includes(s) && !optsOf().shareOk.includes(s); };
+/* ===== الأمان: مواقع النصب، والتنزيلات المتخفّية، وأكواد التتبع ===== */
+const TRACKS = ['fbclid', 'gclid', 'dclid', 'gbraid', 'wbraid', 'msclkid', 'yclid', 'twclid', 'ttclid', 'igshid', 'igsh', 'mc_eid', 'mc_cid', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'utm_id', '_hsenc', '_hsmi', 'mkt_tok', 'li_fat_id', 'srsltid'];
+let stops = {}, passed = []; const keepStops = () => chrome.storage.session.set({ stops, passed }), safeCount = (k) => { const x = data.safeN || (data.safeN = {}); x[k] = (x[k] || 0) + 1; save(); };
+chrome.storage.session.get(['stops', 'passed']).then((x) => { stops = { ...x.stops, ...stops }; passed = [...new Set([...(x.passed || []), ...passed])]; }).catch(() => {});
+/* قايمة OpenPhish الصغيرة (حوالي 10 كيلو) بتتحدّث كل 12 ساعة. الموقع كله لو اللينك هو أول صفحة فيه، وإلا اللينك نفسه بس */
+function feedRules(next) {
+  const l = (data.feed && data.feed.list) || [], hosts = [], urls = []; for (const u of l) { try { const x = new URL(u); if ((x.pathname === '/' || !x.pathname) && !x.search) hosts.push(x.hostname); else if (/^[\x21-\x7e]+$/.test(x.pathname) && !/[*^|]/.test(x.pathname)) urls.push('|' + x.protocol + '//' + x.host + x.pathname); } catch (e) { /* سطر مش لينك */ } }
+  const go = (condition) => ({ id: next(), priority: 40, action: { type: 'redirect', redirect: { extensionPath: '/stop.html' } }, condition: { ...condition, resourceTypes: ['main_frame'] } });
+  return [...(hosts.length ? [go({ requestDomains: [...new Set(hosts)].slice(0, 2000) })] : []), ...[...new Set(urls)].slice(0, 800).map((urlFilter) => go({ urlFilter }))];
+}
+async function feed() {
+  if (!optsOf().safe.fake || (data.feed && Date.now() - data.feed.t < 12 * 36e5)) return; const r = await fetch('https://raw.githubusercontent.com/openphish/public_feed/main/feed.txt', { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(20000) }); if (!r.ok) return;
+  const list = (await r.text()).split('\n').map((x) => x.trim()).filter((x) => /^https?:\/\/[^\s]{4,500}$/.test(x)).slice(0, 2000); if (!list.length) return; data.feed = { t: Date.now(), list }; save(); return rules();
+}
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'feed') ready.then(feed).catch(() => {}); });
+const STOP = chrome.runtime.getURL('stop.html');
+chrome.webRequest.onBeforeRedirect.addListener((d) => { if (d.redirectUrl === STOP) ready.then(() => { stops[d.tabId] = { url: d.url }; keepStops(); safeCount('fake'); }); }, { urls: ['http://*/*', 'https://*/*'], types: ['main_frame'] });
+chrome.webRequest.onBeforeRequest.addListener((d) => { ready.then(() => { const host = hostOf(d.url); if (!optsOf().safe.fake || passed.includes(host)) return; const like = lookalike(host); if (!like) return; stops[d.tabId] = { url: d.url, like }; keepStops(); safeCount('fake'); return chrome.tabs.update(d.tabId, { url: STOP }); }).catch(() => {}); }, { urls: ['http://*/*', 'https://*/*'], types: ['main_frame'] });
+async function stopGo(id) {
+  const x = stops[id]; if (!x) return; const host = hostOf(x.url); passed = [...new Set([...passed, host])].slice(-100); delete stops[id]; keepStops();
+  await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [1], addRules: [{ id: 1, priority: 41, action: { type: 'allow' }, condition: { requestDomains: passed, resourceTypes: ['main_frame'] } }] }); return chrome.tabs.update(id, { url: x.url });
+}
+/* ملف شكله صورة أو ورق وهو برنامج، أو اسمه فيه حرف بيقلب الكتابة */
+const TRICK = /\.(jpe?g|png|gif|webp|pdf|docx?|xlsx?|pptx?|txt|csv|mp3|mp4|mkv|avi|zip|rar)[\s._-]*\.(exe|scr|com|bat|cmd|pif|js|jse|vbs|vbe|wsf|hta|msi|lnk|ps1|jar|apk|reg)$/i, sure = new Map();
+const judged = new Set();
+async function judge(id, file, link) {
+  await ready; const name = String(file || '').split(/[\\/]/).pop(); if (judged.has(id) || !optsOf().safe.files || !(TRICK.test(name) || /[\u202a-\u202e\u2066-\u2069]/.test(name))) return; judged.add(id);
+  if (link === undefined) { const [d] = await chrome.downloads.search({ id }); link = d ? d.finalUrl || d.url : ''; } const k = link.startsWith('blob:') || link.startsWith('data:') ? name : link; if (sure.get(k) > Date.now()) return; sure.set(k, Date.now() + 12e4);
+  await chrome.downloads.cancel(id).catch(() => {}); const [x] = await chrome.downloads.search({ id }); if (x && x.state === 'complete') await chrome.downloads.removeFile(id).catch(() => {}); safeCount('files');
+  tell('وقّفنا ملف متخفّي', name.replace(/[\u202a-\u202e\u2066-\u2069]/g, '') + ' شكله ملف عادي بس هو برنامج بيشتغل على جهازك. لو واثق فيه، نزّله تاني خلال دقيقتين.');
+}
+chrome.downloads.onDeterminingFilename.addListener((d) => { judge(d.id, d.filename, d.finalUrl || d.url).catch(() => {}); });
+chrome.downloads.onCreated.addListener((d) => { judge(d.id, d.filename, d.finalUrl || d.url).catch(() => {}); });
+chrome.downloads.onChanged.addListener((d) => { if (d.filename && d.filename.current) judge(d.id, d.filename.current).catch(() => {}); });
 /* مين وصّل جهازك بأجهزة تانية: عدد وعناوين متغطّية بس، والمكالمات مابتدخلش هنا */
 function peer(site, m) {
   if (data.paused || !site || MEET.includes(site)) return; const all = data.peers || (data.peers = {}), first = !Object.hasOwn(all, site), x = first ? (all[site] = { t: 0, n: 0, cut: 0, list: [] }) : all[site], t = Date.now();
@@ -314,8 +349,10 @@ function rules() {
     if (o.ads) {
       const free = [HOME, ...o.adsOk.flatMap(domainsOf)]; add.push({ id: id++, priority: 5, action: { type: 'allowAllRequests' }, condition: { requestDomains: free, resourceTypes: ['main_frame'] } }, { id: id++, priority: 5, action: { type: 'allow' }, condition: { initiatorDomains: free } }, { id: id++, priority: 4, action: { type: 'redirect', redirect: { extensionPath: '/ima.js' } }, condition: { urlFilter: '||imasdk.googleapis.com/js/sdkloader/ima3.js', resourceTypes: ['script'] } });
     }
-    const want = o.ads ? ['ads', 'adsMore', ...(o.adsHard ? ['adsHard'] : [])] : [], have = await chrome.declarativeNetRequest.getEnabledRulesets(), more = want.filter((x) => !have.includes(x)), less = have.filter((x) => !want.includes(x)); shareAll(); await veil(o.ads ? [HOME, ...o.adsOk.flatMap(domainsOf)] : null); await youTube(o.ads && !o.adsOk.includes('youtube.com'));
-    if (more.length || less.length) await chrome.declarativeNetRequest.updateEnabledRulesets({ enableRulesetIds: more, disableRulesetIds: less }).catch((e) => { console.error(e); if (want.length) add.push({ id: id++, priority: 1, action: { type: 'block' }, condition: { requestDomains: ADS, domainType: 'thirdParty', excludedResourceTypes: ['main_frame'] } }); }); // القايمة الكبيرة اترفضت: القصيرة تسدّ
+    if (o.safe.links) add.push({ id: id++, priority: 2, action: { type: 'redirect', redirect: { transform: { queryTransform: { removeParams: TRACKS } } } }, condition: { urlFilter: '=', resourceTypes: ['main_frame'], requestMethods: ['get'] } });
+    if (o.safe.fake) add.push(...feedRules(() => id++));
+    const want = [...(o.ads ? ['ads', 'adsMore', ...(o.adsHard ? ['adsHard'] : [])] : []), ...(o.safe.fake ? ['fake'] : []), ...(o.safe.links ? ['mine'] : [])], have = await chrome.declarativeNetRequest.getEnabledRulesets(), more = want.filter((x) => !have.includes(x)), less = have.filter((x) => !want.includes(x)); shareAll(); await veil(o.ads ? [HOME, ...o.adsOk.flatMap(domainsOf)] : null); await youTube(o.ads && !o.adsOk.includes('youtube.com'));
+    if (more.length || less.length) await chrome.declarativeNetRequest.updateEnabledRulesets({ enableRulesetIds: more, disableRulesetIds: less }).catch((e) => { console.error(e); if (o.ads) add.push({ id: id++, priority: 1, action: { type: 'block' }, condition: { requestDomains: ADS, domainType: 'thirdParty', excludedResourceTypes: ['main_frame'] } }); }); // القايمة الكبيرة اترفضت: القصيرة تسدّ
     const old = await chrome.declarativeNetRequest.getDynamicRules(); await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: old.map((x) => x.id), addRules: add });
   }).catch((e) => console.error(e));
   return ruling;
@@ -379,7 +416,7 @@ function device(b) {
 }
 const cleanSites = (l) => (Array.isArray(l) ? [...new Set(l.map((x) => pageSite(String(x))))].filter((x) => /^[a-z0-9.-]{3,253}$/.test(x) && x.includes('.')).slice(0, 200) : []);
 function setOpts(b) {
-  const o = optsOf(), n = { limits: {}, video: b.video === true, images: b.images === true, spike: b.spike === true, badge: b.badge === true, quality: QUALITY.includes(b.quality) ? b.quality : '', dayMb: b.dayMb === undefined ? o.dayMb : Number(b.dayMb), noShare: Array.isArray(b.noShare) ? [...new Set(b.noShare.map((x) => pageSite(String(x))))].filter((x) => /^[a-z0-9.-]{3,253}$/.test(x) && x.includes('.')).slice(0, 100) : o.noShare, focus: o.focus, hot: o.hot, ...Object.fromEntries(['bgLow', 'ads', 'adsHard', 'timeOn', 'guard'].map((k) => [k, b[k] === undefined ? o[k] : b[k] === true])), tlimits: o.tlimits, adsOk: b.adsOk === undefined ? o.adsOk : cleanSites(b.adsOk), shareOk: b.shareOk === undefined ? o.shareOk : cleanSites(b.shareOk) }, l = Object.entries(b.limits && typeof b.limits === 'object' ? b.limits : {});
+  const o = optsOf(), n = { limits: {}, video: b.video === true, images: b.images === true, spike: b.spike === true, badge: b.badge === true, quality: QUALITY.includes(b.quality) ? b.quality : '', dayMb: b.dayMb === undefined ? o.dayMb : Number(b.dayMb), noShare: Array.isArray(b.noShare) ? [...new Set(b.noShare.map((x) => pageSite(String(x))))].filter((x) => /^[a-z0-9.-]{3,253}$/.test(x) && x.includes('.')).slice(0, 100) : o.noShare, focus: o.focus, hot: o.hot, ...Object.fromEntries(['bgLow', 'ads', 'adsHard', 'timeOn', 'guard'].map((k) => [k, b[k] === undefined ? o[k] : b[k] === true])), tlimits: o.tlimits, adsOk: b.adsOk === undefined ? o.adsOk : cleanSites(b.adsOk), safe: o.safe, shareOk: b.shareOk === undefined ? o.shareOk : cleanSites(b.shareOk) }, l = Object.entries(b.limits && typeof b.limits === 'object' ? b.limits : {});
   if (b.tlimits !== undefined) {
     const e = Object.entries(b.tlimits && typeof b.tlimits === 'object' ? b.tlimits : {}).map(([s, m]) => [pageSite(s), Number(m)]); if (e.length > 50 || e.some(([s, m]) => s === HOME || !/^[a-z0-9.-]{3,253}$/.test(s) || !s.includes('.') || !(m >= 1 && m <= 1440))) return false;
     n.tlimits = Object.fromEntries(e);
@@ -580,7 +617,7 @@ function report() {
   const days = []; for (const d = new Date(cy.start); dayKey(d) <= dayKey(t); d.setDate(d.getDate() + 1)) { const k = dayKey(d), x = data.days[k]; days.push({ d: k, total: x ? total(x)[0] + total(x)[1] : 0, home: null }); }
   let left = 0; for (const d = new Date(new Date(t).setHours(0, 0, 0, 0)); d < cy.end; d.setDate(d.getDate() + 1)) left++;
   const before = data.plan.beforeCycle === start ? data.plan.before : 0, month = range(start);
-  return { since: data.since, today: range(dayKey(t)), week: range(dayKey(wk)), month, days, plan: { gb: data.plan.gb, day: data.plan.day, before, used: month.total + before * 2 ** 30, start, end: dayKey(cy.end), left }, track: { on: !data.paused, auto: true, error: '' }, home: false, computer: true, saveError, trip: trip(), trips: data.trips || [], time: { today: times(dayKey(t)), week: times(dayKey(wk)) }, blocked: { today: (data.days[dayKey(t)] || {}).blocked || 0, week: Object.entries(data.days).reduce((a, [k, d]) => a + (k >= dayKey(wk) ? d.blocked || 0 : 0), 0) }, alerts: (data.alerts || []).slice(0, 50), notes: notes(), peers: data.peers || {}, gone: Object.fromEntries(Object.entries(data.gone || {}).map(([s, l]) => [s, l.length])), marks: data.marks || {}, pin: { on: !!data.pin, locked: locked() }, other: data.other || {}, opts: optsOf(), over: Object.keys(optsOf().limits).filter(isOver) };
+  return { since: data.since, today: range(dayKey(t)), week: range(dayKey(wk)), month, days, plan: { gb: data.plan.gb, day: data.plan.day, before, used: month.total + before * 2 ** 30, start, end: dayKey(cy.end), left }, track: { on: !data.paused, auto: true, error: '' }, home: false, computer: true, saveError, trip: trip(), trips: data.trips || [], time: { today: times(dayKey(t)), week: times(dayKey(wk)) }, blocked: { today: (data.days[dayKey(t)] || {}).blocked || 0, week: Object.entries(data.days).reduce((a, [k, d]) => a + (k >= dayKey(wk) ? d.blocked || 0 : 0), 0) }, alerts: (data.alerts || []).slice(0, 50), notes: notes(), peers: data.peers || {}, safeN: data.safeN || {}, feedAt: (data.feed && data.feed.t) || 0, gone: Object.fromEntries(Object.entries(data.gone || {}).map(([s, l]) => [s, l.length])), marks: data.marks || {}, pin: { on: !!data.pin, locked: locked() }, other: data.other || {}, opts: optsOf(), over: Object.keys(optsOf().limits).filter(isOver) };
 }
 /* ---------- الراوتر: قراءة بس، وعناوين شبكة البيت بس ---------- */
 const KIND = [['zyxel', /zyxel|zycoo|VMG\d{4}/i], ['mikrotik', /mikrotik|routeros|webfig/i], ['openwrt', /openwrt|\bluci\b/i], ['tplink', /tp-?link|archer/i], ['huawei', /huawei|EchoLife|\bHG\d{3}/i], ['zte', /\bzte\b|ZXHN/i], ['asus', /asuswrt|\basus\b/i], ['dlink', /d-?link/i], ['netgear', /netgear/i], ['tenda', /tenda/i]];
@@ -669,6 +706,7 @@ function site(what, b) {
   } else if (what === 'reload') { save(); setTimeout(() => chrome.runtime.reload(), 1500); return { data: { ok: true } }; }
   else if (what === 'pick') { const id = Number(b.id); return chrome.scripting.executeScript({ target: { tabId: id }, files: ['pick.js'] }).then(() => ({ data: report() }), () => ({ error: 'NO_PAGE' })); }
   else if (what === 'unhide') { const s = pageSite(String(b.site)), l = (data.gone || {})[s] || []; return gone(s, b.all === true ? [] : l.slice(0, -1)).then(() => ({ data: report() })); }
+  else if (what === 'safe') { const o = optsOf(), k = String(b.k); if (!Object.hasOwn(o.safe, k)) return { error: 'BAD_LIMIT' }; data.opts = { ...o, safe: { ...o.safe, [k]: b.on === true } }; save(); if (k === 'fake' && b.on === true) feed().catch(() => {}); return rules().then(() => ({ data: report() })); }
   else if (what === 'myip') return myIp().then((x) => (x ? { data: x } : { error: 'NO_NET' }));
   else if (what === 'guard') { // امنع المواقع تستعمل جهازك كسيرفر: للكل، أو اسمح لموقع
     const o = optsOf(), s = b.site === undefined ? '' : pageSite(String(b.site)); if (s && !cleanSites([s]).length) return { error: 'BAD_LIMIT' };
@@ -713,6 +751,9 @@ chrome.runtime.onMessage.addListener((m, from, reply) => {
   if (m.type === 'popup') { if (from.url !== chrome.runtime.getURL('popup.html') || !['', 'net', 'track', 'reset', 'quality', 'one', 'limit', 'hot', 'seen', 'ads', 'pick', 'unhide'].includes(m.what)) return; ready.then(() => site(m.what, m.body)).then(reply); return true; }
   if (!from.tab) return;
   if (m.type === 'hide') { ready.then(() => hideStart(from)).then(reply, () => reply({ on: false })); return true; }
+  if (m.type === 'stopped') { if (from.url === STOP) ready.then(() => reply(stops[from.tab.id] || null)); else reply(null); return true; }
+  if (m.type === 'stopGo') { if (from.url === STOP) ready.then(() => stopGo(from.tab.id)).catch(() => {}); return; }
+  if (m.type === 'pass') { ready.then(() => { const on = optsOf().safe.pass; if (on) safeCount('pass'); reply(on); }); return true; }
   if (m.type === 'gone') { ready.then(() => { const s = pageSite(hostOf(from.url)), x = String(m.sel || ''); if (!from.frameId && isPage(from.url) && x && x.length < 1000 && !/[{}]/.test(x)) return gone(s, [...((data.gone || {})[s] || []), x]); }).catch(() => {}); return; }
   if (m.type === 'pop') { ready.then(() => { adCount(from.tab.id); chrome.tabs.sendMessage(from.tab.id, { type: 'pop', url: m.url }, { frameId: 0 }).catch(() => {}); }); return; }
   if (m.type === 'open') { if (/^https?:/.test(String(m.url))) chrome.tabs.create({ url: String(m.url), openerTabId: from.tab.id }).then((t) => setTimeout(() => young.delete(t.id), 300)).catch(() => {}); return; }
@@ -724,7 +765,7 @@ chrome.runtime.onMessage.addListener((m, from, reply) => {
   ready.then(() => measured(m, from.tab.id, (from.frameId && m.type === 'live' && !m.call && isPage(from.url) ? from.url : from.tab.url || from.url) || ''));
 });
 chrome.tabs.onUpdated.addListener((id, x) => { if (x.url) ready.then(() => { setTab(id, x.url); return pulse(); }); });
-chrome.tabs.onRemoved.addListener((id) => ready.then(() => { delete tabs[id]; flow.delete(id); delete hurt[id]; delete went[id]; delete veiled[id]; chrome.storage.session.set({ tabs, hurt, went }); }));
+chrome.tabs.onRemoved.addListener((id) => ready.then(() => { delete tabs[id]; flow.delete(id); delete hurt[id]; delete went[id]; delete veiled[id]; delete stops[id]; chrome.storage.session.set({ tabs, hurt, went }); }));
 /* التابات اللي كانت مفتوحة قبل التسطيب أو التحديث: المتصفح مابيحطش فيها القياس لوحده، فالفيديو فيها ماكانش بيتحسب */
 async function rejoin() {
   for (const t of await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] })) {
@@ -735,3 +776,4 @@ async function rejoin() {
   }
 }
 chrome.runtime.onInstalled.addListener((e) => { if (e.reason === 'install' || e.reason === 'update') { rejoin(); ready.then(() => { rules(); if (optsOf().quality || optsOf().bgLow) capAll(); }); } if (e.reason === 'install') chrome.tabs.create({ url: SITE }); });
+ready.then(async () => { if (!(await chrome.alarms.get('feed'))) chrome.alarms.create('feed', { periodInMinutes: 180, delayInMinutes: 1 }); });
