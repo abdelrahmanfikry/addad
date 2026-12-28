@@ -65,7 +65,7 @@ async function between(list) {
 }
 /* ---------- حدود المواقع والتوفير والتنبيهات ---------- */
 const FOCUS = { on: false, sites: [], a: '10:00', z: '18:00', days: [0, 1, 2, 3, 4] };
-const optsOf = () => ({ limits: {}, video: false, images: false, spike: true, badge: true, quality: '', dayMb: 0, noShare: [], focus: FOCUS, ...data.opts });
+const optsOf = () => ({ limits: {}, video: false, images: false, spike: true, badge: true, quality: '', dayMb: 0, noShare: [], focus: FOCUS, hot: null, ...data.opts });
 let told = {}; // اللي اتنبّه عليه، عشان التنبيه مايتكررش
 const todayOf = (site) => { const d = data.days[dayKey(Date.now())], n = d && Object.hasOwn(d.sites, site) ? d.sites[site] : [0, 0]; return n[0] + n[1]; };
 const isOver = (site) => { const l = optsOf().limits[site]; return !!l && l.free !== dayKey(Date.now()) && todayOf(site) >= l.mb * 2 ** 20; };
@@ -165,7 +165,7 @@ const capTab = (t) => chrome.scripting.executeScript({ target: { tabId: t.id }, 
 const capAll = () => chrome.tabs.query({ url: '*://*.youtube.com/*' }).then((l) => l.forEach(capTab));
 chrome.tabs.onUpdated.addListener((id, x, t) => { if (x.status && isYouTube(t.url)) ready.then(() => { if (optsOf().quality) capTab(t); }); });
 function setOpts(b) {
-  const o = optsOf(), n = { limits: {}, video: b.video === true, images: b.images === true, spike: b.spike === true, badge: b.badge === true, quality: QUALITY.includes(b.quality) ? b.quality : '', dayMb: b.dayMb === undefined ? o.dayMb : Number(b.dayMb), noShare: Array.isArray(b.noShare) ? [...new Set(b.noShare.map((x) => pageSite(String(x))))].filter((x) => /^[a-z0-9.-]{3,253}$/.test(x) && x.includes('.')).slice(0, 100) : o.noShare, focus: o.focus }, l = Object.entries(b.limits && typeof b.limits === 'object' ? b.limits : {});
+  const o = optsOf(), n = { limits: {}, video: b.video === true, images: b.images === true, spike: b.spike === true, badge: b.badge === true, quality: QUALITY.includes(b.quality) ? b.quality : '', dayMb: b.dayMb === undefined ? o.dayMb : Number(b.dayMb), noShare: Array.isArray(b.noShare) ? [...new Set(b.noShare.map((x) => pageSite(String(x))))].filter((x) => /^[a-z0-9.-]{3,253}$/.test(x) && x.includes('.')).slice(0, 100) : o.noShare, focus: o.focus, hot: o.hot }, l = Object.entries(b.limits && typeof b.limits === 'object' ? b.limits : {});
   if (b.focus !== undefined) {
     const f = b.focus || {}, time = (x) => typeof x === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(x), sites = Array.isArray(f.sites) ? [...new Set(f.sites.map((x) => pageSite(String(x).toLowerCase())))] : [];
     if (!time(f.a) || !time(f.z) || f.a === f.z || sites.length > 50 || sites.some((x) => x === HOME || !/^[a-z0-9.-]{3,253}$/.test(x) || !x.includes('.')) || !Array.isArray(f.days) || !f.days.every((x) => Number.isInteger(x) && x >= 0 && x < 7)) return false;
@@ -430,7 +430,7 @@ function restore(b) {
   for (const [k, d] of got) if (!data.days[k] || all(d) > all(data.days[k])) { data.days[k] = d; days++; }
   if (num(x.since)) data.since = Math.min(data.since, x.since);
   let settings = false; const o = optsOf();
-  if (!Object.keys(o.limits).length && x.opts && setOpts({ ...o, ...x.opts })) settings = true;
+  if (!Object.keys(o.limits).length && x.opts && setOpts({ ...o, ...x.opts, ...map(x.opts.hot) })) settings = true;
   const p = map(x.plan); if (!data.plan.gb && p.gb > 0 && p.gb <= 1e5 && Number.isInteger(p.day) && p.day >= 1 && p.day <= 31) { data.plan = { gb: p.gb, day: p.day, before: num(p.before) ? p.before : 0, beforeCycle: String(p.beforeCycle || '') }; settings = true; }
   save(); capAll(); shareAll(); return rules().then(shut).then(() => ({ data: { days, settings } }));
 }
@@ -445,7 +445,10 @@ function site(what, b) {
     const o = optsOf(), limits = { ...o.limits }, s = pageSite(String(b.site || '')); if (Number(b.mb) > 0) limits[s] = { mb: Number(b.mb), block: limits[s] ? limits[s].block : true, free: false }; else delete limits[s];
     if (!setOpts({ ...o, limits })) return { error: 'BAD_LIMIT' }; return rules().then(shut).then(() => ({ data: report() }));
   } else if (what === 'reload') { save(); setTimeout(() => chrome.runtime.reload(), 1500); return { data: { ok: true } }; }
-  else if (what === 'quality') { if (!QUALITY.includes(b.q)) return { error: 'BAD_LIMIT' }; data.opts = { ...optsOf(), quality: b.q }; save(); capAll(); }
+  else if (what === 'hot') { // نت الموبايل: أقصى توفير بضغطة، والإعدادات القديمة محفوظة وبترجع زي ما كانت
+    const o = optsOf(); if (b.on === true && !o.hot) data.opts = { ...o, hot: { quality: o.quality, video: o.video, images: o.images }, quality: 'medium', video: true, images: true }; else if (b.on !== true && o.hot) data.opts = { ...o, ...o.hot, hot: null };
+    save(); capAll(); return rules().then(() => ({ data: report() }));
+  } else if (what === 'quality') { if (!QUALITY.includes(b.q)) return { error: 'BAD_LIMIT' }; data.opts = { ...optsOf(), quality: b.q }; save(); capAll(); }
   else if (what === 'clear') { data = { ...blank(), opts: data.opts, net: data.net && { ...data.net, list: [], cur: null, since: Date.now() }, minutes: Date.now(), paused: data.paused, plan: { ...data.plan, before: 0 } }; log.m = {}; before = {}; told = {}; chrome.storage.session.set({ told }); rules(); save();
     chrome.storage.local.get(null).then((a) => chrome.storage.local.remove(Object.keys(a).filter((k) => k.startsWith('m:') && k !== 'm:' + log.h))); }
   else if (what === 'plan') {
@@ -468,7 +471,7 @@ function site(what, b) {
 }
 chrome.runtime.onMessage.addListener((m, from, reply) => {
   if (!m || from.id !== chrome.runtime.id) return;
-  if (m.type === 'popup') { if (from.url !== chrome.runtime.getURL('popup.html') || !['', 'net', 'track', 'reset', 'quality', 'one', 'limit'].includes(m.what)) return; ready.then(() => site(m.what, m.body)).then(reply); return true; }
+  if (m.type === 'popup') { if (from.url !== chrome.runtime.getURL('popup.html') || !['', 'net', 'track', 'reset', 'quality', 'one', 'limit', 'hot'].includes(m.what)) return; ready.then(() => site(m.what, m.body)).then(reply); return true; }
   if (!from.tab) return;
   if (m.type === 'share') { ready.then(() => reply({ off: shareOffFor(from.tab.url) })); return true; }
   if (m.type === 'site') { if (from.frameId !== 0 || !SITES.some((x) => String(from.url).startsWith(x))) return; ready.then(() => site(m.what, m.body)).then(reply); return true; }
