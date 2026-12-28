@@ -1,0 +1,8 @@
+net.json, more.json, first.json and hide.json are generated from these filter lists by tools/build_lists.py:
+
+EasyList and EasyPrivacy, by The EasyList authors, https://easylist.to/
+Liste AR, https://github.com/easylist/listear
+
+Used and redistributed under Creative Commons Attribution-ShareAlike 3.0 (https://creativecommons.org/licenses/by-sa/3.0/).
+Changes: converted to the browser's declarativeNetRequest format; filters it cannot express were left out.
+The four generated files are under the same licence.
