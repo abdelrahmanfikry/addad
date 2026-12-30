@@ -36,8 +36,10 @@
     if (!any) return; if (plain(pc)) quiet(() => meet(pc));
     for (const [id, n] of now) { const l = last.get(id) || [0, 0]; pass(Math.max(0, n[0] - l[0]), Math.max(0, n[1] - l[1]), 'call'); last.set(id, n); }
   }
+  // ميتنج أودو بيفتح الاتصال قبل ما يطلب المايك، فمايتحسبش موقع بيوزّع ملفاته
+  const inOdoo = () => !!(window.odoo && typeof window.odoo === 'object') && /^\/(odoo|web|discuss|meet|chat)(\/|$|\?)/.test(location.pathname);
   /* قناة بيانات من غير صوت ولا صورة ولا مايك = موقع بيوزّع ملفاته عن طريق الزوار، مش مكالمة */
-  let mic = false, guard = false, cutAt = 0; const plain = (pc) => { try { return !mic && pc.getTransceivers().length === 0; } catch (e) { return false; } }, met = new Set();
+  let mic = false, guard = false, cutAt = 0; const plain = (pc) => { try { return !mic && !inOdoo() && pc.getTransceivers().length === 0; } catch (e) { return false; } }, met = new Set();
   const post = (m) => window.postMessage({ __addad: 'peer', ...m }, location.origin === 'null' ? '*' : location.origin);
   // عناوين الناس بتتغطّى هنا قبل ما تخرج: بنعدّهم، ومابنحفظش عنوان حد كامل
   const mask = (a) => (a.includes(':') ? a.split(':').slice(0, 2).join(':') + ':…' : a.split('.').slice(0, 2).join('.') + '.x.x');
@@ -57,12 +59,64 @@
     const f = window.open; window.open = function open(u) { const x = u ? stray(String(u)) : ''; if (!x) return f.apply(this, arguments); stop(x); return { closed: false, opener: null, location: { href: x }, document: { write() {}, close() {} }, close() {}, focus() {}, blur() {}, postMessage() {} }; };
     const A = HTMLAnchorElement.prototype, c = HTMLElement.prototype.click; A.click = function click() { const x = this.target && this.target !== '_self' && !this.hasAttribute('download') ? stray(this.href) : ''; if (x) return stop(x); return c.call(this); };
   });
+  /* جودة الميتنج: المكالمة بتفضل شغّالة بالكاميرا والمايك، بس بحجم أقل.
+     cam = صورتك اللي بتتبعت، seen = صور الناس اللي بتوصلك، mic = الصوت في الاتجاهين */
+  let meeting = { cam: '', seen: '', mic: '' };
+  const CAM = { mid: { h: 360, fps: 15, bps: 300e3 }, low: { h: 180, fps: 10, bps: 100e3 } }, SHOW = { mid: { fps: 10, bps: 800e3 }, low: { fps: 5, bps: 400e3 } }, was = new WeakMap();
+  const KEYS = ['maxBitrate', 'maxFramerate', 'scaleResolutionDownBy'], same = (a, b) => KEYS.every((k) => a[k] === b[k]), only = (e) => Object.fromEntries(KEYS.map((k) => [k, e[k]]));
+  async function ease(pc) {
+    for (const s of pc.getSenders()) {
+      const t = s.track; if (!t || t.kind !== 'video') continue;
+      const c = t.getSettings(), lim = (c.displaySurface ? SHOW : CAM)[meeting.cam], w = was.get(s); if (!lim && !w) continue;
+      const p = s.getParameters(), E = p.encodings || []; if (!E.length) continue;
+      const base = E.map((e, i) => (w && w.ours[i] && same(only(e), w.ours[i]) ? w.base[i] : only(e))), one = E.length === 1;
+      const ours = base.map((b) => (!lim ? b : { maxBitrate: Math.min(b.maxBitrate || Infinity, lim.bps), maxFramerate: Math.min(b.maxFramerate || Infinity, lim.fps), scaleResolutionDownBy: one && lim.h && c.height ? Math.max(b.scaleResolutionDownBy || 1, Math.min(c.height, c.width || c.height) / lim.h) : b.scaleResolutionDownBy }));
+      if (E.every((e, i) => same(only(e), ours[i]))) continue;
+      E.forEach((e, i) => { for (const k of KEYS) if (ours[i][k] === undefined) delete e[k]; else e[k] = ours[i][k]; });
+      try { await s.setParameters(p); if (lim) was.set(s, { base, ours: s.getParameters().encodings.map(only) }); else was.delete(s); } catch (e) { /* الصفحة بتغيّرها دلوقتي، هنجرّب بعد 3 ثواني */ }
+    }
+  }
+  // الاتفاق اللي بين الجهازين (SDP): الطرف التاني بيقرا منه أقصى حجم يبعتهولنا، من غير ما يركّب حاجة
+  const OPUS = 'maxaveragebitrate=16000;usedtx=1';
+  const tune = (sdp, theirs) => {
+    if (!meeting.mic && (theirs || !meeting.seen)) return sdp; let v = 0;
+    return sdp.split(/(?=^m=)/m).map((part) => {
+      if (part.startsWith('m=audio') && meeting.mic) { const m = part.match(/^a=rtpmap:(\d+) opus\//im); if (!m) return part; const f = new RegExp('^a=fmtp:' + m[1] + ' (.*?)(\r?)$', 'm'); return f.test(part) ? part.replace(f, (_, a, r) => `a=fmtp:${m[1]} ${a.split(';').filter((x) => !/^\s*(maxaveragebitrate|usedtx)=/.test(x)).join(';')};${OPUS}${r}`) : part.replace(m[0], (x) => x).replace(/^(a=rtpmap:\d+ opus\/.*?)(\r?\n)/im, (_, a, r) => `${a}${r}a=fmtp:${m[1]} ${OPUS}${r}`); }
+      if (theirs || !part.startsWith('m=video') || !meeting.seen) return part;
+      const cam = v++ === 0; if (meeting.seen === 'off' && cam) return part.replace(/^a=sendrecv/m, 'a=sendonly').replace(/^a=recvonly/m, 'a=inactive');
+      return part.replace(/^b=(AS|TIAS):.*\r?\n/gm, '').replace(/^(c=.*?)(\r?\n)/m, (_, a, r) => `${a}${r}b=AS:${cam ? 100 : 400}${r}`);
+    }).join('');
+  };
+  quiet(() => {
+    const P = RTCPeerConnection.prototype, kept = new WeakMap();
+    for (const k of ['localDescription', 'currentLocalDescription', 'pendingLocalDescription']) {
+      const d = Object.getOwnPropertyDescriptor(P, k); if (!d || !d.get) continue;
+      Object.defineProperty(P, k, { ...d, get() {
+        const x = d.get.call(this); if (!x || !x.sdp || (!meeting.seen && !meeting.mic)) return x;
+        try { const key = meeting.seen + '|' + meeting.mic + '|' + x.sdp, o = kept.get(this); if (o && o.key === key) return o.x; const y = new RTCSessionDescription({ type: x.type, sdp: tune(x.sdp, false) }); kept.set(this, { key, x: y }); return y; } catch (e) { return x; }
+      } });
+    }
+    const f = P.setRemoteDescription; P.setRemoteDescription = function setRemoteDescription(d, ...a) { let x = d; if (meeting.mic && d && d.sdp) quiet(() => { x = { type: d.type, sdp: tune(d.sdp, true) }; }); return f.call(this, x, ...a); };
+  });
+  // أودو لما الميتنج يبقى على سيرفر: بنستعمل زرار «ماتنزّلش صورته» بتاع أودو نفسه
+  let muted = null;
+  const server = () => quiet(() => {
+    const r = inOdoo() && window.odoo.__WOWL_DEBUG__ && window.odoo.__WOWL_DEBUG__.root, S = r && r.env.services['discuss.rtc'], sfu = S && S.network && S.network.sfu; if (!sfu || typeof sfu.updateDownload !== 'function') return;
+    if (muted !== sfu) { if (meeting.seen !== 'off') return; muted = sfu; const f = sfu.updateDownload; sfu.updateDownload = function updateDownload(id, st) { return f.call(this, id, meeting.seen === 'off' && st && st.camera ? { ...st, camera: false } : st); }; }
+    if (sfu._consumers instanceof Map) for (const [id, c] of sfu._consumers) if (c && c.camera && meeting.seen === 'off' && !c.camera.paused) sfu.updateDownload(id, { camera: false });
+  });
+  const again = () => { for (const pc of calls.keys()) if (pc.connectionState === 'connected' && pc.signalingState === 'stable') quiet(() => pc.dispatchEvent(new Event('negotiationneeded'))); };
+  const meetSet = (m) => {
+    const n = { cam: '', seen: '', mic: '', ...m }, redo = n.seen !== meeting.seen || n.mic !== meeting.mic, back = meeting.seen === 'off' && n.seen !== 'off'; meeting = n;
+    if (back && muted) quiet(() => { for (const [id, c] of muted._consumers) if (c && c.camera && c.camera.paused) muted.updateDownload(id, { camera: true }); });
+    if (redo) again(); for (const pc of calls.keys()) ease(pc).catch(() => {}); server();
+  };
   function tick() {
-    for (const [pc, last] of calls) { if (pc.connectionState === 'closed') calls.delete(pc); else read(pc, last).catch(() => {}); }
+    for (const [pc, last] of calls) { if (pc.connectionState === 'closed') calls.delete(pc); else { read(pc, last).catch(() => {}); ease(pc).catch(() => {}); } } if (meeting.seen === 'off') server();
     if (!calls.size) { clearInterval(poll); poll = 0; }
   }
   /* المستخدم منع الموقع ده يرفع من خطه: الاتصالات الشغّالة بتتقفل، والجديدة بتتعمل من غير طريق توصل بيه لحد، فالصفحة مابتقعش */
-  addEventListener('message', (e) => { const d = e.data; if (e.source !== window || !d || d.__addad !== 'share') return; shareOff = d.off === true; guard = d.guard === true; pops = d.pops === true; if (shareOff || guard) for (const [pc, last] of calls) if (pc.connectionState !== 'closed' && (shareOff || plain(pc))) read(pc, last).catch(() => {}).then(() => { if (!shareOff) cut(); quiet(() => pc.close()); }); });
+  addEventListener('message', (e) => { const d = e.data; if (e.source !== window || !d || d.__addad !== 'share') return; shareOff = d.off === true; guard = d.guard === true; pops = d.pops === true; if (d.meet && typeof d.meet === 'object') meetSet(d.meet); if (shareOff || guard) for (const [pc, last] of calls) if (pc.connectionState !== 'closed' && (shareOff || plain(pc))) read(pc, last).catch(() => {}).then(() => { if (!shareOff) cut(); quiet(() => pc.close()); }); });
   const noRoute = (o) => (shareOff ? { ...(o && typeof o === 'object' ? o : {}), iceServers: [], iceTransportPolicy: 'relay' } : o);
   const watch = (name, seen) => quiet(() => { const C = window[name]; if (C) window[name] = new Proxy(C, { construct(t, a, n) { const o = Reflect.construct(t, name === 'RTCPeerConnection' && shareOff ? [noRoute(a[0]), ...a.slice(1)] : a, n); quiet(() => seen(o)); return o; } }); });
   const call = (pc) => { calls.set(pc, new Map()); if (!poll) poll = setInterval(tick, 3000); };

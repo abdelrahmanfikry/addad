@@ -66,7 +66,7 @@ async function between(list) {
 }
 /* ---------- حدود المواقع والتوفير والتنبيهات ---------- */
 const FOCUS = { on: false, sites: [], a: '10:00', z: '18:00', days: [0, 1, 2, 3, 4] };
-const optsOf = () => ({ limits: {}, video: false, images: false, spike: true, badge: true, quality: '', dayMb: 0, noShare: [], guard: true, safe: { fake: true, pass: true, files: true, links: true }, shareOk: [], focus: FOCUS, hot: null, bgLow: false, ads: false, adsHard: false, adsOk: [], timeOn: true, tlimits: {}, ...data.opts });
+const optsOf = () => ({ limits: {}, video: false, images: false, spike: true, badge: true, quality: '', dayMb: 0, noShare: [], guard: true, safe: { fake: true, pass: true, files: true, links: true }, shareOk: [], focus: FOCUS, hot: null, bgLow: false, ads: false, adsHard: false, adsOk: [], timeOn: true, tlimits: {}, meet: { cam: '', seen: '', mic: '' }, ...data.opts });
 let told = {}; // اللي اتنبّه عليه، عشان التنبيه مايتكررش
 const todayOf = (site) => { const d = data.days[dayKey(Date.now())], n = d && Object.hasOwn(d.sites, site) ? d.sites[site] : [0, 0]; return n[0] + n[1]; };
 const isOver = (site) => { const l = optsOf().limits[site]; return !!l && l.free !== dayKey(Date.now()) && todayOf(site) >= l.mb * 2 ** 20; };
@@ -310,7 +310,7 @@ async function myIp() {
   try { const x = Object.fromEntries((await go('https://www.cloudflare.com/cdn-cgi/trace')).split('\n').map((l) => l.split('='))); if (x.ip) return { ip: x.ip, org: '', country: x.loc || '', city: '' }; } catch (e) { /* مفيش نت */ }
   return null;
 }
-async function shareAll() { for (const t of await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] })) chrome.tabs.sendMessage(t.id, { type: 'share', off: shareOffFor(t.url), guard: guardFor(t.url), pops: popsFor(t.url) }).catch(() => {}); }
+async function shareAll() { for (const t of await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] })) chrome.tabs.sendMessage(t.id, { type: 'share', off: shareOffFor(t.url), guard: guardFor(t.url), pops: popsFor(t.url), meet: optsOf().meet }).catch(() => {}); }
 function badge() {
   if (data.rulesDay !== dayKey(Date.now())) rules(); // يوم جديد أو الساعة اتعدّلت
   const wait = notes().length; if (wait && !data.paused) { chrome.action.setBadgeBackgroundColor({ color: '#c4242c' }); if (chrome.action.setBadgeTextColor) chrome.action.setBadgeTextColor({ color: '#ffffff' }); return chrome.action.setBadgeText({ text: wait + '!' }); }
@@ -415,8 +415,9 @@ function device(b) {
   data.other = all; save(); return { data: report() };
 }
 const cleanSites = (l) => (Array.isArray(l) ? [...new Set(l.map((x) => pageSite(String(x))))].filter((x) => /^[a-z0-9.-]{3,253}$/.test(x) && x.includes('.')).slice(0, 200) : []);
+const MEETQ = { cam: ['', 'mid', 'low'], seen: ['', 'low', 'off'], mic: ['', 'low'] }, meetOf = (m) => Object.fromEntries(Object.entries(MEETQ).map(([k, l]) => [k, m && l.includes(m[k]) ? m[k] : '']));
 function setOpts(b) {
-  const o = optsOf(), n = { limits: {}, video: b.video === true, images: b.images === true, spike: b.spike === true, badge: b.badge === true, quality: QUALITY.includes(b.quality) ? b.quality : '', dayMb: b.dayMb === undefined ? o.dayMb : Number(b.dayMb), noShare: Array.isArray(b.noShare) ? [...new Set(b.noShare.map((x) => pageSite(String(x))))].filter((x) => /^[a-z0-9.-]{3,253}$/.test(x) && x.includes('.')).slice(0, 100) : o.noShare, focus: o.focus, hot: o.hot, ...Object.fromEntries(['bgLow', 'ads', 'adsHard', 'timeOn', 'guard'].map((k) => [k, b[k] === undefined ? o[k] : b[k] === true])), tlimits: o.tlimits, adsOk: b.adsOk === undefined ? o.adsOk : cleanSites(b.adsOk), safe: o.safe, shareOk: b.shareOk === undefined ? o.shareOk : cleanSites(b.shareOk) }, l = Object.entries(b.limits && typeof b.limits === 'object' ? b.limits : {});
+  const o = optsOf(), n = { limits: {}, video: b.video === true, images: b.images === true, spike: b.spike === true, badge: b.badge === true, quality: QUALITY.includes(b.quality) ? b.quality : '', dayMb: b.dayMb === undefined ? o.dayMb : Number(b.dayMb), noShare: Array.isArray(b.noShare) ? [...new Set(b.noShare.map((x) => pageSite(String(x))))].filter((x) => /^[a-z0-9.-]{3,253}$/.test(x) && x.includes('.')).slice(0, 100) : o.noShare, focus: o.focus, hot: o.hot, ...Object.fromEntries(['bgLow', 'ads', 'adsHard', 'timeOn', 'guard'].map((k) => [k, b[k] === undefined ? o[k] : b[k] === true])), tlimits: o.tlimits, adsOk: b.adsOk === undefined ? o.adsOk : cleanSites(b.adsOk), safe: o.safe, meet: b.meet === undefined ? o.meet : meetOf(b.meet), shareOk: b.shareOk === undefined ? o.shareOk : cleanSites(b.shareOk) }, l = Object.entries(b.limits && typeof b.limits === 'object' ? b.limits : {});
   if (b.tlimits !== undefined) {
     const e = Object.entries(b.tlimits && typeof b.tlimits === 'object' ? b.tlimits : {}).map(([s, m]) => [pageSite(s), Number(m)]); if (e.length > 50 || e.some(([s, m]) => s === HOME || !/^[a-z0-9.-]{3,253}$/.test(s) || !s.includes('.') || !(m >= 1 && m <= 1440))) return false;
     n.tlimits = Object.fromEntries(e);
@@ -707,6 +708,7 @@ function site(what, b) {
   else if (what === 'pick') { const id = Number(b.id); return chrome.scripting.executeScript({ target: { tabId: id }, files: ['pick.js'] }).then(() => ({ data: report() }), () => ({ error: 'NO_PAGE' })); }
   else if (what === 'unhide') { const s = pageSite(String(b.site)), l = (data.gone || {})[s] || []; return gone(s, b.all === true ? [] : l.slice(0, -1)).then(() => ({ data: report() })); }
   else if (what === 'safe') { const o = optsOf(), k = String(b.k); if (!Object.hasOwn(o.safe, k)) return { error: 'BAD_LIMIT' }; data.opts = { ...o, safe: { ...o.safe, [k]: b.on === true } }; save(); if (k === 'fake' && b.on === true) feed().catch(() => {}); return rules().then(() => ({ data: report() })); }
+  else if (what === 'meet') { const o = optsOf(), k = String(b.k); if (!Object.hasOwn(MEETQ, k) || !MEETQ[k].includes(b.v)) return { error: 'BAD_LIMIT' }; data.opts = { ...o, meet: { ...o.meet, [k]: b.v } }; save(); shareAll(); }
   else if (what === 'myip') return myIp().then((x) => (x ? { data: x } : { error: 'NO_NET' }));
   else if (what === 'guard') { // امنع المواقع تستعمل جهازك كسيرفر: للكل، أو اسمح لموقع
     const o = optsOf(), s = b.site === undefined ? '' : pageSite(String(b.site)); if (s && !cleanSites([s]).length) return { error: 'BAD_LIMIT' };
@@ -760,7 +762,7 @@ chrome.runtime.onMessage.addListener((m, from, reply) => {
   if (m.type === 'peer') { ready.then(() => { if (isPage(from.tab.url)) peer(pageSite(hostOf(from.tab.url)), m); }); return; }
   if (m.type === 'heal') { ready.then(() => heal(from.tab.id)).catch(() => {}); return; }
   if (m.type === 'seen') { ready.then(() => { dismiss((x) => x.id === m.id); if (m.open === true) return openSite(); }).catch(() => {}); return; }
-  if (m.type === 'share') { ready.then(() => reply({ off: shareOffFor(from.tab.url), guard: guardFor(from.tab.url), pops: popsFor(from.tab.url) })); return true; }
+  if (m.type === 'share') { ready.then(() => reply({ off: shareOffFor(from.tab.url), guard: guardFor(from.tab.url), pops: popsFor(from.tab.url), meet: optsOf().meet })); return true; }
   if (m.type === 'site') { if (from.frameId !== 0 || !SITES.some((x) => String(from.url).startsWith(x))) return; ready.then(() => site(m.what, m.body)).then(reply); return true; }
   ready.then(() => measured(m, from.tab.id, (from.frameId && m.type === 'live' && !m.call && isPage(from.url) ? from.url : from.tab.url || from.url) || ''));
 });
