@@ -360,15 +360,16 @@ function rules() {
 const midnight = () => chrome.alarms.create('day', { when: new Date().setHours(24, 0, 5, 0) });
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'day') ready.then(() => { midnight(); badge(); return rules(); }); });
 /* أقصى جودة ليوتيوب: بنطلبها من مشغّل يوتيوب نفسه. بتنزّل الجودة لو عدّت الحد، ومابترفعهاش */
-const QUALITY = ['', 'hd1080', 'hd720', 'large', 'medium'];
+const QUALITY = ['', 'hd1080', 'hd720', 'large', 'medium', 'small', 'tiny'];
 function cap(q, low) {
-  window.addadQuality = ''; window.addadCap = { q, low }; if (window.addadCapOn || (!q && !low)) return; window.addadCapOn = true; let was = ''; // addadQuality بتاعة نسخة 1.8: بنفضّيها عشان ماتشتغلش مع دي
+  const old = window.addadCap; window.addadQuality = ''; window.addadCap = { q, low, up: !!(old && (old.up || (old.q && old.q !== q))) }; if (window.addadCapOn || (!q && !low)) return; window.addadCapOn = true; let was = ''; // addadQuality بتاعة نسخة 1.8: بنفضّيها عشان ماتشتغلش مع دي
   const all = ['highres', 'hd2880', 'hd2160', 'hd1440', 'hd1080', 'hd720', 'large', 'medium', 'small', 'tiny'];
   const check = () => {
     try {
       const { q, low } = window.addadCap, p = document.getElementById('movie_player'); if (!p || !p.setPlaybackQualityRange) return;
       const pick = (i) => { const best = p.getAvailableQualityLevels().find((x) => x !== 'auto' && all.indexOf(x) >= i); if (best) p.setPlaybackQualityRange(best, best); };
-      const away = low && document.hidden && !document.pictureInPictureElement, top = away ? all.indexOf('small') : all.indexOf(q);
+      if (window.addadCap.up && !document.hidden) { window.addadCap.up = false; if (q) pick(all.indexOf(q)); else p.setPlaybackQualityRange('auto', 'auto'); return; } // الحد اتغيّر: الفيديو المفتوح يمشي معاه
+      const away = low && document.hidden && !document.pictureInPictureElement, top = away ? Math.max(all.indexOf('small'), all.indexOf(q)) : all.indexOf(q);
       if (!away && was) { const back = Math.max(all.indexOf(was), top); was = ''; pick(back); return; }
       if (top < 0) return; const now = all.indexOf(p.getPlaybackQuality()); if (now < 0 || now >= top) return;
       if (away && !was) was = all[now]; pick(top);
@@ -718,7 +719,7 @@ function site(what, b) {
     data.opts = { ...o, ads: b.on === undefined ? o.ads : b.on === true, adsHard: b.hard === undefined ? o.adsHard : b.hard === true, adsOk: !s ? o.adsOk : b.ok === true ? cleanSites([s, ...o.adsOk]) : o.adsOk.filter((x) => x !== s) }; save();
     return rules().then(() => { if (optsOf().ads && (!was || (s && b.ok !== true))) hideAds(); healAll(); return { data: report() }; });
   } else if (what === 'hot') { // نت الموبايل: أقصى توفير بضغطة، والإعدادات القديمة محفوظة وبترجع زي ما كانت
-    const o = optsOf(); if (b.on === true && !o.hot) data.opts = { ...o, hot: { quality: o.quality, video: o.video, images: o.images }, quality: 'medium', video: true, images: true }; else if (b.on !== true && o.hot) data.opts = { ...o, ...o.hot, hot: null };
+    const o = optsOf(); if (b.on === true && !o.hot) data.opts = { ...o, hot: { quality: o.quality, video: o.video, images: o.images }, quality: ['small', 'tiny'].includes(o.quality) ? o.quality : 'medium', video: true, images: true }; else if (b.on !== true && o.hot) data.opts = { ...o, ...o.hot, hot: null };
     save(); capAll(); return rules().then(() => { healAll(); return { data: report() }; });
   } else if (what === 'quality') { if (!QUALITY.includes(b.q)) return { error: 'BAD_LIMIT' }; const o = optsOf(); marks(o, { ...o, quality: b.q }); data.opts = { ...o, quality: b.q }; save(); capAll(); }
   else if (what === 'clear') { data = { ...blank(), opts: data.opts, pin: data.pin, marks: data.marks, other: data.other, net: data.net && { ...data.net, list: [], cur: null, since: Date.now() }, minutes: Date.now(), paused: data.paused, plan: { ...data.plan, before: 0 } }; log.m = {}; before = {}; told = {}; chrome.storage.session.set({ told }); rules(); save();
