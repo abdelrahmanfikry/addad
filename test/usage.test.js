@@ -45,7 +45,7 @@ test('البروكسي مابيوصّلش لشبكة البيت', async () => {
   assert.equal(B.isLocalAddress('8.8.8.8'), false); assert.equal(B.isLocalAddress('2606:4700::1111'), false); assert.equal(B.isLocalAddress('172.32.0.1'), false);
 });
 test('اسم صاحب الموقع', () => {
-  const t = { 'rr3---sn-abc.googlevideo.com': 'youtube.com', 'scontent.fcai1-2.fna.fbcdn.net': 'facebook.com', 'instagram.fcai1-2.fna.fbcdn.net': 'instagram.com', 'scontent.cdninstagram.com': 'instagram.com', 'www.bbc.co.uk': 'bbc.co.uk', 'a.b.meshkati.sa': 'meshkati.sa', 'my.te.eg': 'te.eg', 'x.gov.eg': 'x.gov.eg', 'notfbcdn.net': 'notfbcdn.net', 'abdelrahmanfikry.github.io': 'abdelrahmanfikry.github.io', '1.1.1.1': '1.1.1.1', 'com.eg': 'com.eg' };
+  const t = { 'rr3---sn-abc.googlevideo.com': 'youtube.com', 'scontent.fcai1-2.fna.fbcdn.net': 'facebook.com', 'instagram.fcai1-2.fna.fbcdn.net': 'instagram.com', 'scontent.cdninstagram.com': 'instagram.com', 'www.bbc.co.uk': 'bbc.co.uk', 'a.b.example.sa': 'example.sa', 'my.te.eg': 'te.eg', 'x.gov.eg': 'x.gov.eg', 'notfbcdn.net': 'notfbcdn.net', 'abdelrahmanfikry.github.io': 'abdelrahmanfikry.github.io', '1.1.1.1': '1.1.1.1', 'com.eg': 'com.eg' };
   for (const [a, b] of Object.entries(t)) assert.equal(B.siteOf(a), b);
 });
 test('دورة الباقة', () => {
