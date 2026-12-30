@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- © 2026 Abdelrahman Fikry. All rights reserved. Third-party filter lists and fonts keep their own licences. -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -347,7 +348,7 @@ const steps = () => h`<ol class="steps"><li><div>${T('نزّل الإضافة و
 /* تحديث: الفولدر جاهز؟ ضغطة واحدة. مش جاهز؟ نزّله وبدّله الأول */
 const updateBox = () => h`<section class="upd" id="upd"><div><h2>${T('فيه نسخة جديدة: 1.', 'New version: 1.')}${NEWEST}</h2><p class="mut">${T('عندك ', 'You have ')}${PROGRAM.version}${T('. أرقامك وإعداداتك هيفضلوا زي ما هم.', '. Your numbers and settings stay as they are.')}</p></div>${atLeast(9) && h`<button class="btn" id="xr" data-a="extReload">${T('شغّل النسخة اللي في الفولدر', 'Load the version in the folder')}</button>`}<details><summary>${T('الفولدر عندك لسه قديم؟', 'Folder still old?')}</summary><ol class="steps"><li><div><a href="addad-extension.zip" download="addad-extension.zip">${T('نزّل النسخة الجديدة', 'Download the new version')}</a>${T(' وفكّ الضغط.', ' and extract it.')}</div></li><li><div>${T('انسخ الملفات فوق القديمة في نفس الفولدر. ماتمسحش الإضافة من المتصفح، أرقامك بتتمسح معاها.', 'Copy the files over the old ones in the same folder. Do not remove the extension from the browser, that erases your numbers.')}</div></li><li><div>${atLeast(9) ? T('ارجع هنا واضغط الزرار اللي فوق.', 'Come back here and press the button above.') : T('اضغط ⟳ على «عدّاد» في صفحة الإضافات.', 'Press ⟳ on Addad on the extensions page.')}</div></li></ol></details></section>`;
 function setupPage() {
-  const head = h`<div class="bar"><h1>${T('الإعدادات', 'Settings')}</h1></div>`, links = h`<p class="lnk"><a href="https://github.com/abdelrahmanfikry/addad/tree/main/extension" target="_blank" rel="noopener">${T('شوف الكود', 'See the code')}</a><a href="privacy.html">${T('الخصوصية', 'Privacy')}</a></p>`;
+  const head = h`<div class="bar"><h1>${T('الإعدادات', 'Settings')}</h1></div>`, links = h`<p class="lnk"><a href="privacy.html">${T('الخصوصية', 'Privacy')}</a></p>`;
   if (!PROGRAM) return h`${head}${getIt()}<div class="sets">${appsCard()}</div><div id="how"></div>${links}`;
   if (!U.opts) return h`${head}${updateBox()}`; const o = U.opts, bk = Number(get('bk')) || 0, n = Object.keys(U.other || {}).length, on = U.track.on && !U.track.error, p = U.pin || {};
   return h`${head}${!UPTODATE() && updateBox()}
